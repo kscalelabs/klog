@@ -1,0 +1,46 @@
+#!/bin/bash
+
+# Blue is front
+# Red is side
+
+cam_blue='/dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_A250106000203841-video-index0'
+cam_red='/dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_A250411000405010-video-index0'
+
+# v4l2-ctl -d $cam_blue --set-fmt-video width=1920,height=1080,pixelformat=MJPG
+
+dt=$(date +'%F_%T' | sed 's/:/-/g')
+
+front_out="${dt}_front"
+ffmpeg -f v4l2 \
+    -loglevel error \
+    -framerate 30 \
+    -input_format mjpeg \
+    -video_size 1920x1080 \
+    -i $cam_blue \
+    -filter_complex \
+        settb=1/1000,setpts=RTCTIME,mpdecimate,split[out][ts]\;[out]setpts=N/FRAME_RATE/TB[out] \
+    -map [out] "$front_out.mkv" \
+    -map [ts] -f mkvtimestamp_v2 "$front_out.txt" -vsync 0 & front_pid=$!
+
+side_out="${dt}_side"
+ffmpeg -f v4l2 \
+    -loglevel error \
+    -framerate 30 \
+    -input_format mjpeg \
+    -video_size 1920x1080 \
+    -i $cam_red \
+    -filter_complex \
+        settb=1/1000,setpts=RTCTIME,mpdecimate,split[out][ts]\;[out]setpts=N/FRAME_RATE/TB[out] \
+    -map [out] "$side_out.mkv" \
+    -map [ts] -f mkvtimestamp_v2 "$side_out.txt" -vsync 0 & side_pid=$!
+
+echo "$front_pid,$side_pid"
+
+# ffmpeg -i "$front_out.mkv" \
+#     -vcodec av1 \
+#     -crf 50 \
+#     -cpu-used 3 \
+#     -row-mt 1 \
+#     -usage realtime \
+#     "$front_out.mp4" &
+

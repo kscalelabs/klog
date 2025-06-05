@@ -1,0 +1,169 @@
+#!/home/dpsh/miniconda/bin/python
+
+# NOTE!
+#   This script is a placeholder. It's a quick-and-dirty implementation that
+#   to get video and kinfer logs synced up, but it needs some serious work to
+#   become an actual data logging framework. If you're reading this anytime
+#   ever, it means this never got improved and something is terribly wrong.
+
+import obsws_python as obs
+import os
+from dotenv import load_dotenv
+import sys
+import subprocess
+from pathlib import Path
+import time
+import threading
+from datetime import datetime
+from pytz import utc, timezone
+pacific = timezone('America/Los_Angeles')
+
+
+rec_start = threading.Event()
+
+def main():
+    load_dotenv()
+
+    # TODO allow named runs
+
+    # there will be no log file if KINFER_LOG_PATH is unset (for right now)
+    required_vars = ["OBS_IP", "OBS_PORT", "OBS_PASSWD", "KINFER_LOG_PATH"]
+    for var in required_vars:
+        if var not in os.environ:
+            raise EnvironmentError(f"Please set environment variable: {var}")
+            exit(1)
+
+    if len(sys.argv) < 2 or sys.argv[1].lower() not in ["start", "stop"]:
+        print("Please specify either 'start' or 'stop'")
+        exit(1)
+
+    client, event_client = connect_obs()
+
+    if sys.argv[1].lower() == "start":
+        event_client.callback.register(on_record_state_changed)
+        start_video(client)
+        rec_start.wait()
+
+    elif sys.argv[1].lower() == "stop":
+        vid_paths = stop_video(client)
+        make_rerun(vid_paths)
+
+def on_record_state_changed(data):
+    vid_start = time.time()
+    with open("./video_start", "w", buffering=1) as f:
+        f.write(str(vid_start) + "\n")
+        f.flush()
+        time.sleep(.5) # Otherwise it doesn't have time to write the file
+    rec_start.set()
+
+def connect_obs():
+    ip = os.environ["OBS_IP"]
+    port = int(os.environ["OBS_PORT"])
+    passwd = os.environ["OBS_PASSWD"]
+    client = obs.ReqClient(host=ip, port=port, password=passwd, timeout=3)
+    event_client = obs.EventClient(host=ip, port=port, password=passwd, timeout=3)
+    return client, event_client
+
+def start_video(client):
+    client.start_record()
+
+def stop_video(client):
+    print("Stopping video.")
+    response = client.stop_record()
+    vid_main = response.output_path
+    print(f"Video saved as {vid_main} on deploymentlaptop")
+
+    cams = ["front", "side"]
+    # Paths to video files on remote machine
+    vid_paths = [Path(vid_main.replace("front", cam)) for cam in cams]
+    return vid_paths
+
+def make_rerun(vid_paths):
+    local_log = get_local_log_path()
+
+    utc_dt = local_log.name.split(".")[0]
+    utc_dt = utc.localize(datetime.strptime(utc_dt,
+            "%Y-%m-%d_%H-%M-%S"))
+    dt = utc_dt.astimezone(pacific)
+    run_id = dt.strftime("%Y-%m-%d_%H-%M-%S")
+    print(f"Using local log from: {run_id}")
+
+    user = "syndicate"
+    host = "deploymentlaptop"
+
+    # Get environment variable on deploymentlaptop that defines data dir,
+    # otherwise use default
+    remote_data_dir = subprocess.run(["ssh", f"{user}@{host}",
+        "echo $KBOT_LOG_PATH"], capture_output=True, text=True).stdout.strip()
+    if not remote_data_dir:
+        remote_data_dir = f"/home/{user}/kbot-logs" # TODO pull this out as a variable
+        print(f"Environment variable KBOT_LOG_PATH unset on remote machine. Using default {remote_data_dir}")
+    else:
+        print(f"Using {remote_data_dir} as log directory on remote machine.")
+
+    # Directory for this run's log and video files
+    dest_dir = f"{remote_data_dir}/{run_id}"
+    
+    # Extract video directory and filenames
+    vid_dir = vid_paths[0].parent
+    vid_names = [vid_path.name for vid_path in vid_paths]
+
+    # New filenames with a timestamp matching the log file
+    new_names = [run_id + "_" + name.split("_")[-1] for name in vid_names]
+
+    # Construct commands to rename and move video files
+    mv_cmds = "\n".join([f"mv {vid_dir}/{old_name} {dest_dir}/{new_name}" for old_name, new_name in zip(vid_names, new_names)])
+
+    # TODO do all file processing in remote script, just send it the log file
+    # and the path to the video
+    # TODO remove dummy file
+    cmds = f"""
+    mkdir -p {dest_dir}
+    rm {vid_dir}/*dummy*
+    {mv_cmds}
+    """
+    print("Cleaning up files on remote machine:")
+    print(cmds)
+    subprocess.run(["ssh", f"{user}@{host}", cmds]) # TODO pull out username
+
+
+    try:
+        with open("./video_start", "r") as f:
+            video_start_epoch = float(f.read())
+
+    except FileNotFoundError:
+        print("video_start file missing. Video timestamps will be wrong in rerun file.")
+
+    vid_name_epoch = pacific.localize(datetime.strptime(vid_names[0].rsplit('_', 1)[0], "%Y-%m-%d_%H-%M-%S")).timestamp()
+    if vid_name_epoch - video_start_epoch > 5:
+        print(f"Video start from file: {video_start_str}")
+        print(f"Video title: {vid_names[0]}")
+        print("Video start file doesn't match video name. Timestamps may be wrong in output rerun file.")
+
+    # Send log file to correct place
+    subprocess.run(["scp", local_log, f"{user}@{host}:{dest_dir}/{run_id}.ndjson"])
+    subprocess.run(["scp", "./video_start", f"{user}@{host}:{dest_dir}"])
+
+    os.remove("./video_start")
+
+    # NOTE consider splitting function here
+
+    # Log the data to a rerun file on the remote machine
+    cmds = f"""
+    cd {remote_data_dir}
+    source ~/.bashrc
+    conda activate rerun
+    python make_rerun.py {run_id}
+    """
+    print(cmds)
+    subprocess.run(["ssh", f"{user}@{host}", cmds]) # TODO pull out username
+
+
+def get_local_log_path():
+    # TODO do a sanity check to make sure this is actually the newest log
+    log_dir = Path(os.environ["KINFER_LOG_PATH"]).expanduser().resolve()
+    # Get most recent log file
+    log_file = sorted([f for f in log_dir.iterdir() if f.is_file()])[-1]
+    return (log_dir / log_file).absolute()
+
+main()
