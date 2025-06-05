@@ -18,8 +18,8 @@ from datetime import datetime
 from pytz import utc, timezone
 pacific = timezone('America/Los_Angeles')
 
-
-rec_start = threading.Event()
+user = "syndicate"
+host = "deploymentlaptop"
 
 def main():
     load_dotenv()
@@ -37,45 +37,30 @@ def main():
         print("Please specify either 'start' or 'stop'")
         exit(1)
 
-    client, event_client = connect_obs()
-
     if sys.argv[1].lower() == "start":
-        event_client.callback.register(on_record_state_changed)
-        start_video(client)
-        rec_start.wait()
+        start_video()
 
     elif sys.argv[1].lower() == "stop":
-        vid_paths = stop_video(client)
+        vid_paths = stop_video()
         make_rerun(vid_paths)
 
-def on_record_state_changed(data):
-    vid_start = time.time()
-    with open("./video_start", "w", buffering=1) as f:
-        f.write(str(vid_start) + "\n")
-        f.flush()
-        time.sleep(.5) # Otherwise it doesn't have time to write the file
-    rec_start.set()
+def start_video():
+    proc = subprocess.Popen(["ssh", f"{user}@{host}",
+        f"cd /home/{user}/Videos/kbot; bash start_video"],
+        stdout=subprocess.PIPE,
+        text=True,
+        bufsize=1)
+    line = proc.stdout.readline()
+    print(f"Recording: {line}")
 
-def connect_obs():
-    ip = os.environ["OBS_IP"]
-    port = int(os.environ["OBS_PORT"])
-    passwd = os.environ["OBS_PASSWD"]
-    client = obs.ReqClient(host=ip, port=port, password=passwd, timeout=3)
-    event_client = obs.EventClient(host=ip, port=port, password=passwd, timeout=3)
-    return client, event_client
-
-def start_video(client):
-    client.start_record()
-
-def stop_video(client):
+def stop_video():
     print("Stopping video.")
-    response = client.stop_record()
-    vid_main = response.output_path
-    print(f"Video saved as {vid_main} on deploymentlaptop")
+    vid_paths = subprocess.run(["ssh", f"{user}@{host}",
+        f"cd /home/{user}/Videos/kbot; bash stop_video"], capture_output=True,
+        text=True).stdout.strip().split(',')
 
-    cams = ["front", "side"]
-    # Paths to video files on remote machine
-    vid_paths = [Path(vid_main.replace("front", cam)) for cam in cams]
+    vid_paths = [Path(vid) for vid in vid_paths]
+
     return vid_paths
 
 def make_rerun(vid_paths):
@@ -87,9 +72,6 @@ def make_rerun(vid_paths):
     dt = utc_dt.astimezone(pacific)
     run_id = dt.strftime("%Y-%m-%d_%H-%M-%S")
     print(f"Using local log from: {run_id}")
-
-    user = "syndicate"
-    host = "deploymentlaptop"
 
     # Get environment variable on deploymentlaptop that defines data dir,
     # otherwise use default
@@ -107,12 +89,15 @@ def make_rerun(vid_paths):
     # Extract video directory and filenames
     vid_dir = vid_paths[0].parent
     vid_names = [vid_path.name for vid_path in vid_paths]
+    old_names = vid_names + [vid.replace('mkv', 'txt') for vid in
+            vid_names]
 
     # New filenames with a timestamp matching the log file
-    new_names = [run_id + "_" + name.split("_")[-1] for name in vid_names]
+    new_names = [run_id + "_" + name.split("_")[-1] for name in old_names]
 
     # Construct commands to rename and move video files
-    mv_cmds = "\n".join([f"mv {vid_dir}/{old_name} {dest_dir}/{new_name}" for old_name, new_name in zip(vid_names, new_names)])
+    mv_cmds = "\n".join([f"mv {vid_dir}/{old_name} {dest_dir}/{new_name}" for
+        old_name, new_name in zip(old_names, new_names)])
 
     # TODO do all file processing in remote script, just send it the log file
     # and the path to the video
@@ -126,25 +111,8 @@ def make_rerun(vid_paths):
     print(cmds)
     subprocess.run(["ssh", f"{user}@{host}", cmds]) # TODO pull out username
 
-
-    try:
-        with open("./video_start", "r") as f:
-            video_start_epoch = float(f.read())
-
-    except FileNotFoundError:
-        print("video_start file missing. Video timestamps will be wrong in rerun file.")
-
-    vid_name_epoch = pacific.localize(datetime.strptime(vid_names[0].rsplit('_', 1)[0], "%Y-%m-%d_%H-%M-%S")).timestamp()
-    if vid_name_epoch - video_start_epoch > 5:
-        print(f"Video start from file: {video_start_str}")
-        print(f"Video title: {vid_names[0]}")
-        print("Video start file doesn't match video name. Timestamps may be wrong in output rerun file.")
-
     # Send log file to correct place
     subprocess.run(["scp", local_log, f"{user}@{host}:{dest_dir}/{run_id}.ndjson"])
-    subprocess.run(["scp", "./video_start", f"{user}@{host}:{dest_dir}"])
-
-    os.remove("./video_start")
 
     # NOTE consider splitting function here
 
@@ -153,11 +121,12 @@ def make_rerun(vid_paths):
     cd {remote_data_dir}
     source ~/.bashrc
     conda activate rerun
+    echo 'running python'
     python make_rerun.py {run_id}
     """
     print(cmds)
-    subprocess.run(["ssh", f"{user}@{host}", cmds]) # TODO pull out username
-
+    subprocess.Popen(["ssh", f"{user}@{host}", cmds]) # TODO pull out username
+    print(f"Proccessing continuing on {host}")
 
 def get_local_log_path():
     # TODO do a sanity check to make sure this is actually the newest log

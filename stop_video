@@ -1,0 +1,7 @@
+#!/bin/bash
+
+source rec_info
+
+kill -s SIGTERM ${rec_pids[*]}
+
+echo $names

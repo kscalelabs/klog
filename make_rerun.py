@@ -5,6 +5,9 @@ import sys
 import subprocess
 import os
 from glob import glob
+from datetime import datetime
+from pytz import utc, timezone
+pacific = timezone('America/Los_Angeles')
 
 joint_names = ["right_shoulder_pitch_03",
                "right_shoulder_roll_03",
@@ -101,8 +104,9 @@ def convert_video(vid_path):
     ffmpeg_cmds = f"""
     cd {remote_dir}
     ffmpeg -i {vid_name} \\
+        -loglevel error \\
         -vcodec av1 \\
-        -crf 35 \\
+        -crf 50 \\
         -cpu-used 3 \\
         -row-mt 1 \\
         -usage realtime \\
@@ -119,24 +123,31 @@ def convert_video(vid_path):
     else:
         print("Failed to convert video.")
 
-def log_video_data(run_id, vid_paths):
-    with open(vid_paths[0].parent / "video_start", "r") as f:
-        video_start = float(f.read())
+def get_timestamps(vid_path):
+    with open(vid_path.parent / vid_path.name.replace('mp4', 'txt')) as f:
+        next(f)
+        datetimes = [
+        datetime.fromtimestamp(int(line.strip()) /
+            1e6, tz=utc).astimezone(pacific)
+        for line in f if line.strip()
+        ]
+    return datetimes
 
+def log_video_data(run_id, vid_paths):
     for vid in vid_paths:
+        real_timestamps = get_timestamps(vid)
+
         print(f"Adding video: {vid}")
         cam_name = vid.name.replace(f"{run_id}_", "")[0:-4]
         vid_asset = rr.AssetVideo(path=vid)
         rr.log(cam_name, vid_asset, static=True)
 
-        frame_timestamps_ns = vid_asset.read_frame_timestamps_nanos() # TODO check how this works
-        shifted_timestamps = frame_timestamps_ns + 1e9 * video_start
-        print(shifted_timestamps[0])
+        vid_timestamps_ns = vid_asset.read_frame_timestamps_nanos() # TODO check how this works
 
         rr.send_columns(
             cam_name,
-            indexes=[rr.TimeColumn("time", timestamp=shifted_timestamps)],
-            columns=rr.VideoFrameReference.columns_nanos(frame_timestamps_ns),
+            indexes=[rr.TimeColumn("time", timestamp=real_timestamps)],
+            columns=rr.VideoFrameReference.columns_nanos(vid_timestamps_ns),
         )
 
 
