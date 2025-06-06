@@ -31,6 +31,7 @@ joint_names = ["right_shoulder_pitch_03",
                "left_ankle_02"]
 
 def main():
+    print("Processing script running.")
     try:
         data_dir = Path(os.environ['KBOT_LOG_PATH']).expanduser()
     except KeyError:
@@ -86,6 +87,8 @@ def main():
     subprocess.run(["rerun", "rrd", "compact", "--output", rrd_path,
         rrd_path])
 
+    print("Finished compacting. Rerun file is ready.")
+
 def convert_video(vid_path):
     host = "omega-1"
     user = "aj"
@@ -93,7 +96,8 @@ def convert_video(vid_path):
     new_path = Path(str(vid_path).replace("mkv", "mp4"))
     new_name = new_path.name
 
-    remote_dir = subprocess.run(["ssh", f"{user}@{host}", "mktemp -d"],
+    remote_dir = subprocess.run(["ssh", f"{user}@{host}",
+        "mktemp --tmpdir -d kbot-vids.XXXXXXX"],
             capture_output=True, text=True).stdout.strip()
 
     print(f"Converting {vid_path} to {new_path}.")
@@ -102,20 +106,23 @@ def convert_video(vid_path):
     subprocess.run(["scp", vid_path, f"{user}@{host}:{remote_dir}"])
 
     ffmpeg_cmds = f"""
+    rm /tmp/kbot-progress
     cd {remote_dir}
-    ffmpeg -i {vid_name} \\
+    nohup pv -p -e -r -f -w 60 {vid_name} 2> >(tee /tmp/kbot-progress >&2) | \\
+    ffmpeg -i pipe:0 \\
         -loglevel error \\
         -vcodec av1 \\
         -crf 50 \\
         -cpu-used 3 \\
         -row-mt 1 \\
         -usage realtime \\
-        {new_name}
-    file {new_name}
+        {new_name} 2>&1 | tee /tmp/kbot-progress
     """
     subprocess.run(["ssh", f"{user}@{host}", ffmpeg_cmds]) # TODO pull out username
 
     subprocess.run(["scp", f"{user}@{host}:{remote_dir}/{new_name}", new_path])
+
+    subprocess.run(["ssh", f"{user}@{host}", "rm -r {remote_dir}"])
 
     if new_path.is_file():
         print(f"Sucessfully converted {vid_name} to {new_name}.")

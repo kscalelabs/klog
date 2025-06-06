@@ -1,6 +1,8 @@
 #!/bin/bash
 
-source rec_info
+SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
+
+source "$SCRIPT_DIR/rec_info"
 
 kill -s SIGTERM ${rec_pids[*]}
 
