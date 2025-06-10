@@ -6,7 +6,6 @@
 #   become an actual data logging framework. If you're reading this anytime
 #   ever, it means this never got improved and something is terribly wrong.
 
-import obsws_python as obs
 import os
 from dotenv import load_dotenv
 import sys
@@ -16,10 +15,26 @@ import time
 import threading
 from datetime import datetime
 from pytz import utc, timezone
+from puid import Puid
 pacific = timezone('America/Los_Angeles')
 
+# NOTE: Some things need to be setup for this to work:
+#   - The 'deploymentlaptop' machine (the one doing the recordings) obviously
+#     needs to have the right scripts installed on it
+#   - The 'deploymentlaptop' and the robot need to have their ssh keys setup so
+#     they can both ssh into each other without a password
+
+# For the laptop with the cameras
 user = "syndicate"
 host = "deploymentlaptop"
+
+scripts_path = Path(__file__).resolve() / "rerun"
+
+# up to 1 million runs with 2 in a trillion chance of repeat
+#   that's 50 testing runs a day, every day for 50 years.
+#   y'know. just in case.
+id_gen = Puid(total=1e6, risk=1e15)
+run_id = id.generate()
 
 def main():
     load_dotenv()
@@ -27,14 +42,14 @@ def main():
     # TODO allow named runs
 
     # there will be no log file if KINFER_LOG_PATH is unset (for right now)
-    required_vars = ["OBS_IP", "OBS_PORT", "OBS_PASSWD", "KINFER_LOG_PATH"]
+    required_vars = ["KINFER_LOG_PATH"]
     for var in required_vars:
         if var not in os.environ:
             raise EnvironmentError(f"Please set environment variable: {var}")
             exit(1)
 
-    if len(sys.argv) < 2 or sys.argv[1].lower() not in ["start", "stop"]:
-        print("Please specify either 'start' or 'stop'")
+    if len(sys.argv) < 2:
+        print("Please specify a command: start|stop|preview")
         exit(1)
 
     if sys.argv[1].lower() == "start":
@@ -43,6 +58,11 @@ def main():
     elif sys.argv[1].lower() == "stop":
         vid_paths = stop_video()
         make_rerun(vid_paths)
+
+    elif sys.argv[1].lower().startswith("pre"):
+        subprocess.run(["ssh", f"{user}@{host}",
+            f"cd /home/{user}/Videos/kbot; bash preview_video"])
+
 
 def start_video():
     proc = subprocess.Popen(["ssh", f"{user}@{host}",
@@ -66,71 +86,38 @@ def stop_video():
 def make_rerun(vid_paths):
     local_log = get_local_log_path()
 
+    # Get this machine's user & hostname
+    my_user = os.getenv("USER")
+    ts_out = subprocess.run(["tailscale", "status"], capture_output=True, text=True)
+    my_host = ts_out.stdout.splitlines()[0].split()[1]
+
+    # Convert timezone of local log to get run_id
     utc_dt = local_log.name.split(".")[0]
     utc_dt = utc.localize(datetime.strptime(utc_dt,
             "%Y-%m-%d_%H-%M-%S"))
     dt = utc_dt.astimezone(pacific)
     run_id = dt.strftime("%Y-%m-%d_%H-%M-%S")
-    print(f"Using local log from: {run_id}")
+    print(f"Using local log from: {run_id} - {local_log}")
 
-    # Get environment variable on deploymentlaptop that defines data dir,
-    # otherwise use default
-    remote_data_dir = subprocess.run(["ssh", f"{user}@{host}",
-        "echo $KBOT_LOG_PATH"], capture_output=True, text=True).stdout.strip()
-    if not remote_data_dir:
-        remote_data_dir = f"/home/{user}/kbot-logs" # TODO pull this out as a variable
-        print(f"Environment variable KBOT_LOG_PATH unset on remote machine. Using default {remote_data_dir}")
-    else:
-        print(f"Using {remote_data_dir} as log directory on remote machine.")
-
-    # Directory for this run's log and video files
-    dest_dir = f"{remote_data_dir}/{run_id}"
-    
-    # Extract video directory and filenames
-    vid_dir = vid_paths[0].parent
-    vid_names = [vid_path.name for vid_path in vid_paths]
-    old_names = vid_names + [vid.replace('mkv', 'txt') for vid in
-            vid_names]
-
-    # New filenames with a timestamp matching the log file
-    new_names = [run_id + "_" + name.split("_")[-1] for name in old_names]
-
-    # Construct commands to rename and move video files
-    mv_cmds = "\n".join([f"mv {vid_dir}/{old_name} {dest_dir}/{new_name}" for
-        old_name, new_name in zip(old_names, new_names)])
-
-    # TODO do all file processing in remote script, just send it the log file
-    # and the path to the video
-    cmds = f"""
-    mkdir -p {dest_dir}
-    {mv_cmds}
-    """
-    print("Cleaning up files on remote machine:")
-    print(cmds)
-    subprocess.run(["ssh", f"{user}@{host}", cmds]) # TODO pull out username
-
-    # Send log file to correct place
-    subprocess.run(["scp", local_log, f"{user}@{host}:{dest_dir}/{run_id}.ndjson"])
-
-    # NOTE consider splitting function here
-
+    # Setup file for logging progress of these scripts
     Path("/tmp/kbot-progress").unlink(missing_ok=True)
     logfile = open("/tmp/kbot-progress", "a")
 
-    # Log the data to a rerun file on the remote machine
+    vid_paths_str = " ".join(str(path) for path in vid_paths)
+
+    print("Running remote script.")
     cmds = f"""
-    rm /tmp/kbot-progress 2>/dev/null
-    cd {remote_data_dir}
-    source ~/.bashrc
-    conda activate rerun
-    nohup python -u make_rerun.py {run_id} 2>&1 | tee /tmp/kbot-progress &
+    rm /tmp/kbot-progress 2>/dev/null # delete progress file if it exists
+    source ~/.bashrc && conda activate rerun
+
+    # Moderate amount of weirdness to make the progress logging work
+    nohup python -u /home/{user}/kbot-logs/make_rerun.py {run_id} {my_user}@{my_host}:{local_log} {vid_paths_str} 2>&1 | tee /tmp/kbot-progress &
     """
-    print(cmds)
     subprocess.Popen(
         ["ssh", f"{user}@{host}", cmds],
         stdout=logfile,
         stderr=logfile,
-        preexec_fn=os.setsid
+        preexec_fn=os.setsid # so we can detach from the process
     )
 
     print(f"Proccessing continuing on {host}. `tail -f /tmp/kbot-progress` to see output.")
