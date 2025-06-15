@@ -93,7 +93,7 @@ def main():
 
     ## Rerun things
     print(f"Initializing rerun. Will save file to {rrd_path}.")
-    rr.init(run_id)
+    rr.init("kbot-garage")
     rr.save(rrd_path)
 
     # TODO parallelize logging file data and converting video
@@ -103,6 +103,7 @@ def main():
 
     # Log video data
     if converted_paths:
+        print(converted_paths)
         print("Logging video into rerun")
         log_video_data(run_id, converted_paths)
     else:
@@ -116,41 +117,20 @@ def main():
     print("Finished compacting. Rerun file is ready.")
 
 def convert_video(vid_path):
-    # Machine to do video conversion on
-    host = "omega-1"
-    user = "aj"
-
     vid_name = vid_path.name
-    new_path = Path(str(vid_path).replace("mkv", "mp4"))
-    new_name = new_path.name
-
-    remote_dir = subprocess.run(["ssh", f"{user}@{host}",
-        "mktemp --tmpdir -d kbot-vids.XXXXXXX"],
-            capture_output=True, text=True).stdout.strip()
+    new_path = vid_path.with_suffix(".mp4")
 
     print(f"Converting {vid_path} to {new_path}.")
-    print(f"Converting on {host} in directory {remote_dir}.")
-
-    subprocess.run(["scp", vid_path, f"{user}@{host}:{remote_dir}"])
 
     ffmpeg_cmds = f"""
-    rm /tmp/kbot-progress
-    cd {remote_dir}
-    nohup pv -p -e -r -f -w 60 {vid_name} 2> >(tee /tmp/kbot-progress >&2) | \\
+    nohup pv -p -e -r -f -w 60 {vid_name} | \\
     ffmpeg -i pipe:0 \\
         -loglevel error \\
-        -vcodec av1 \\
-        -crf 50 \\
-        -cpu-used 3 \\
-        -row-mt 1 \\
-        -usage realtime \\
-        {new_name} 2>&1 | tee /tmp/kbot-progress
+        -c:v copy \\
+        -c:a copy \\
+        {new_name}
     """
-    subprocess.run(["ssh", f"{user}@{host}", ffmpeg_cmds]) # TODO pull out username
-
-    subprocess.run(["scp", f"{user}@{host}:{remote_dir}/{new_name}", new_path])
-
-    subprocess.run(["ssh", f"{user}@{host}", f"rm -r {remote_dir}"])
+    subprocess.run([ffmpeg_cmds])
 
     if new_path.is_file():
         print(f"Sucessfully converted {vid_name} to {new_name}.")
@@ -199,7 +179,9 @@ def log_file_data(log_path):
         rr.set_time("time", timestamp=time)
 
         for key, value in data.items():
-            if value is none:
+            print(f"Logging {key}: {value}")
+
+            if value is None:
                 continue
 
             # Joint info

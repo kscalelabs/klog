@@ -66,7 +66,7 @@ def main():
 
 def start_video():
     proc = subprocess.Popen(["ssh", f"{user}@{host}",
-        f"cd /home/{user}/Videos/kbot; bash start_video"],
+        f"start_video"],
         stdout=subprocess.PIPE,
         text=True,
         bufsize=1)
