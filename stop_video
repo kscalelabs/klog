@@ -1,9 +1,51 @@
 #!/bin/bash
 
-SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
+USAGE="usage: stop_video <UUID>"
 
-source "$SCRIPT_DIR/rec_info"
+KBOT_LOG_PATH="/home/syndicate/kbot-logs"
 
-kill -s SIGTERM ${rec_pids[*]}
+cam_blue='/dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_A250106000203841-video-index0' # front
+cam_red='/dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_A250411000405010-video-index0' # side
 
-echo $names
+# Check for uuid passed
+if [ -z "$1" ]; then
+    echo "$USAGE"
+    exit 1
+else
+    id=$(printf $1 | sed 's/^\s*//;s/\s*$//') # strip leading & trailing whitespace
+fi
+
+kill -s SIGTERM $(lsof -t $cam_blue) 2>/dev/null
+kill -s SIGTERM $(lsof -t $cam_red) 2>/dev/null
+
+# Convert videos
+shopt -s nullglob # so it doesn't run if no mkv files
+
+pids=()
+vids=()
+for vid in "$KBOT_LOG_PATH/$id/"*.mkv; do
+    new_vid="${vid%.mkv}.mp4"
+    vids+=("$vid")
+    pv -p -e -r -f -w 60 "$vid" | \
+    ffmpeg -i pipe:0 \
+        -loglevel error \
+        -c:v copy \
+        -c:a copy \
+        "$new_vid" &
+    pids+=($!)
+done
+
+all_success=true
+for i in "${!pids[@]}"; do
+    if ! wait "${pids[i]}"; then
+        echo "Failed to convert ${vids[i]}."
+        all_success=false
+    fi
+done
+
+if $all_success; then
+    rm "$KBOT_LOG_PATH/$id/"*.mkv
+    exit 0
+else
+    exit 1
+fi

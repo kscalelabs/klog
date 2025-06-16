@@ -7,7 +7,6 @@
 #   ever, it means this never got improved and something is terribly wrong.
 
 import os
-from dotenv import load_dotenv
 import sys
 import subprocess
 from pathlib import Path
@@ -18,36 +17,24 @@ from pytz import utc, timezone
 from puid import Puid
 pacific = timezone('America/Los_Angeles')
 
-# NOTE: Some things need to be setup for this to work:
-#   - The 'deploymentlaptop' machine (the one doing the recordings) obviously
-#     needs to have the right scripts installed on it
-#   - The 'deploymentlaptop' and the robot need to have their ssh keys setup so
-#     they can both ssh into each other without a password
-
-# For the laptop with the cameras
+KBOT_LOG_PATH = "/home/syndicate/kbot-logs" # on deploymentlaptop
 user = "syndicate"
 host = "deploymentlaptop"
 
-scripts_path = Path(__file__).resolve() / "rerun"
+# NOTE: Some things need to be setup for this to work:
+#   - this machine (robot) needs to be able to ssh into the camera laptop
+#     without a password (have ssh keys setup)
+#   - 'start_video' and 'stop_video' need to be in the PATH on the camera laptop
+#   - KBOT_LOG_PATH/make_rerun.py must exist on the camera laptop
 
-# up to 1 million runs with 2 in a trillion chance of repeat
-#   that's 50 testing runs a day, every day for 50 years.
+
+# 1 in a trillion chance of uuid conflict if we do 1 million runs 
+#   that's ~50 testing runs a day, every day for 50 years.
 #   y'know. just in case.
 id_gen = Puid(total=1e6, risk=1e15)
 run_id = id.generate()
 
 def main():
-    load_dotenv()
-
-    # TODO allow named runs
-
-    # there will be no log file if KINFER_LOG_PATH is unset (for right now)
-    required_vars = ["KINFER_LOG_PATH"]
-    for var in required_vars:
-        if var not in os.environ:
-            raise EnvironmentError(f"Please set environment variable: {var}")
-            exit(1)
-
     if len(sys.argv) < 2:
         print("Please specify a command: start|stop|preview")
         exit(1)
@@ -56,32 +43,25 @@ def main():
         start_video()
 
     elif sys.argv[1].lower() == "stop":
-        vid_paths = stop_video()
+        stop_video()
         make_rerun(vid_paths)
 
     elif sys.argv[1].lower().startswith("pre"):
         subprocess.run(["ssh", f"{user}@{host}",
             f"cd /home/{user}/Videos/kbot; bash preview_video"])
 
-
 def start_video():
-    proc = subprocess.Popen(["ssh", f"{user}@{host}",
-        f"start_video"],
-        stdout=subprocess.PIPE,
-        text=True,
-        bufsize=1)
-    line = proc.stdout.readline()
-    print(f"Recording: {line}")
+    proc = subprocess.run(["ssh", f"{user}@{host}",
+        f"start_video {run_id}"],
+        capture_output=True,
+        text=True)
+    pids = proc.stdout.strip().splitlines()
+    print(f"Recording started. Ffmpeg pids: {pids}")
+    return pids
 
 def stop_video():
     print("Stopping video.")
-    vid_paths = subprocess.run(["ssh", f"{user}@{host}",
-        f"cd /home/{user}/Videos/kbot; bash stop_video"], capture_output=True,
-        text=True).stdout.strip().split(',')
-
-    vid_paths = [Path(vid) for vid in vid_paths]
-
-    return vid_paths
+    subprocess.run(["ssh", f"{user}@{host}", "stop_video"])
 
 def make_rerun(vid_paths):
     local_log = get_local_log_path()
