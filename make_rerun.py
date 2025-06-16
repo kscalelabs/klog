@@ -7,7 +7,10 @@ import os
 from glob import glob
 from datetime import datetime
 from pytz import utc, timezone
-pacific = timezone('America/Los_Angeles')
+import time
+pacific = timezone("America/Los_Angeles")
+
+KBOT_LOG_PATH = "/home/syndicate/kbot-logs"
 
 joint_names = ["right_shoulder_pitch_03",
                "right_shoulder_roll_03",
@@ -30,84 +33,42 @@ joint_names = ["right_shoulder_pitch_03",
                "left_knee_04",
                "left_ankle_02"]
 
-def main():
-    print("Entered processing script")
-    try:
-        data_dir = Path(os.environ['KBOT_LOG_PATH']).expanduser()
-        print(f"Using {data_dir} as log directory")
-    except KeyError:
-        data_dir = Path("~/kbot-logs").expanduser()
-        print(f"Environment variable KBOT_LOG_PATH unset. Using default {data_dir}")
+def make_rerun(run_id):
+    print(f"Creating rerun file for run: {run_id}")
+    data_dir = Path(KBOT_LOG_PATH)
 
-    try:
-        run_id = sys.argv[1].strip()
-        remote_log_path = sys.argv[2].strip()
-        vid_paths = [Path(vid) for vid in sys.argv[3:]]
-    except IndexError:
-        print("Usage: python make_rerun.py RUN_ID REMOTE_LOG_PATH VIDEO_PATHS")
-        exit(1)
-
-    # Fetch log file
     run_dir = data_dir / run_id
-    run_dir.mkdir(exist_ok=True, parents=True)
+
+    if not run_dir.is_dir():
+        print(f"ERROR: could not find run {run_id} in {data_dir}")
+        exit(2)
+
     print(f"Target directory for this run: {run_dir}")
-    log_path = run_dir / (run_id + ".ndjson")
-    print(f"Attempting to fetch log file: {remote_log_path} to {log_path}")
-    out = subprocess.run(["scp", remote_log_path, str(log_path)], capture_output=True,
-                   text=True)
-    print(out.stdout)
-    print(out.stderr)
+    log_path = run_dir / "kinfer_log.ndjson"
 
+    if not log_path.is_file():
+        print("No log file found!")
+        exit(3)
 
-    if log_path.is_file():
-        print(f"Fetched log file: {log_path}")
-    else:
-        print(f"Failed to fetch log file: {log_path}. Exiting.")
-        exit(1)
-
-    vid_dir = vid_paths[0].parent
-
-    timestamp_paths = [vid.with_suffix('.txt') for vid in vid_paths]
-    old_paths = vid_paths + timestamp_paths
-
-    # New filenames with a timestamp matching the log file
-    new_paths = [run_dir / f"{run_id}_{path.name.split('_')[-1]}" for path in old_paths]
-
-    # Rename and move video files
-    print("Moving video and timestamp files:")
-    for old, new in zip(old_paths, new_paths):
-        print(f"  {old} -> {new}")
-        # TODO handle errs
-        old.replace(new)
-
-    converted_paths = []
-
-    for path in new_paths:
-        if path.suffix == ".mkv":
-            print(f"Converting video: {path}")
-            # TODO handle errs
-            converted_path = convert_video(path)
-            converted_paths.append(converted_path)
-
-    rrd_path = Path(str(log_path).replace(".ndjson", ".rrd"))
+    rrd_path = run_dir / "run.rrd"
 
     ## Rerun things
     print(f"Initializing rerun. Will save file to {rrd_path}.")
     rr.init("kbot-garage")
     rr.save(rrd_path)
 
-    # TODO parallelize logging file data and converting video
     # Log data from kinfer log file
     print("Logging data into rerun")
     log_file_data(log_path)
 
+    # TODO do this properly lol
+    while list(run_dir.glob("*.mkv")):
+        time.sleep(0.1)
+        pass
+
     # Log video data
-    if converted_paths:
-        print(converted_paths)
-        print("Logging video into rerun")
-        log_video_data(run_id, converted_paths)
-    else:
-        print("No correctly-formatted video found.")
+    for vid_path in run_dir.glob("*.mp4"):
+        log_video_data(vid_path)
 
     # Compact file
     print("Compacting rerun file.")
@@ -116,55 +77,31 @@ def main():
 
     print("Finished compacting. Rerun file is ready.")
 
-def convert_video(vid_path):
-    vid_name = vid_path.name
-    new_path = vid_path.with_suffix(".mp4")
-
-    print(f"Converting {vid_path} to {new_path}.")
-
-    ffmpeg_cmds = f"""
-    nohup pv -p -e -r -f -w 60 {vid_name} | \\
-    ffmpeg -i pipe:0 \\
-        -loglevel error \\
-        -c:v copy \\
-        -c:a copy \\
-        {new_name}
-    """
-    subprocess.run([ffmpeg_cmds])
-
-    if new_path.is_file():
-        print(f"Sucessfully converted {vid_name} to {new_name}.")
-        os.remove(vid_path)
-        return new_path
-    else:
-        print("Failed to convert video.")
-
 def get_timestamps(vid_path):
-    with open(vid_path.parent / vid_path.name.replace('mp4', 'txt')) as f:
-        next(f)
+    with open(vid_path.with_suffix("txt")) as f:
+        next(f) # skip first line which isn't a timestamp
         datetimes = [
-        datetime.fromtimestamp(int(line.strip()) /
-            1e6, tz=utc).astimezone(pacific)
-        for line in f if line.strip()
+            datetime.fromtimestamp(int(line.strip()) /
+                1e6, tz=utc).astimezone(pacific)
+            for line in f if line.strip()
         ]
     return datetimes
 
-def log_video_data(run_id, vid_paths):
-    for vid in vid_paths:
-        real_timestamps = get_timestamps(vid)
+def log_video_data(vid_path):
+    real_timestamps = get_timestamps(vid_path)
 
-        print(f"Adding video: {vid}")
-        cam_name = vid.name.replace(f"{run_id}_", "")[0:-4]
-        vid_asset = rr.AssetVideo(path=vid)
-        rr.log(cam_name, vid_asset, static=True)
+    print(f"Adding video: {vid_path}")
+    cam_name = vid_path.stem
+    vid_asset = rr.AssetVideo(path=vid_path)
+    rr.log(cam_name, vid_asset, static=True)
 
-        vid_timestamps_ns = vid_asset.read_frame_timestamps_nanos() # TODO check how this works
+    vid_timestamps_ns = vid_asset.read_frame_timestamps_nanos() # TODO check how this works
 
-        rr.send_columns(
-            cam_name,
-            indexes=[rr.TimeColumn("time", timestamp=real_timestamps)],
-            columns=rr.VideoFrameReference.columns_nanos(vid_timestamps_ns),
-        )
+    rr.send_columns(
+        cam_name,
+        indexes=[rr.TimeColumn("time", timestamp=real_timestamps)],
+        columns=rr.VideoFrameReference.columns_nanos(vid_timestamps_ns),
+    )
 
 
 def log_file_data(log_path):
@@ -214,4 +151,11 @@ def log_file_data(log_path):
             else:
                 rr.log(f"sensors/{key}", rr.Scalars(value))
 
-main()
+try:
+    run_id = sys.argv[1].strip()
+except IndexError:
+    print("usage: python make_rerun.py <UUID>")
+    exit(1)
+
+if __name__ == "__main__":
+    make_rerun(run_id)
