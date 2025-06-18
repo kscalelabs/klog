@@ -1,19 +1,18 @@
 #!/home/dpsh/miniconda/bin/python
 
 import os
-import sys
 import subprocess
 from pathlib import Path
-import time
-import threading
-from datetime import datetime
-from pytz import utc, timezone
-pacific = timezone('America/Los_Angeles')
+
+from pytz import timezone
+
+pacific = timezone("America/Los_Angeles")
 import argparse
-from puid import Puid, Chars
 import signal
 
-KBOT_LOG_PATH = Path("/home/syndicate/kbot-logs") # on deploymentlaptop
+from puid import Chars, Puid
+
+KBOT_LOG_PATH = Path("/home/syndicate/kbot-logs")  # on deploymentlaptop
 user = "syndicate"
 host = "deploymentlaptop"
 
@@ -32,17 +31,24 @@ KINFER_LOG_PATH = Path("/home/dpsh/kinfer-logs")
 id_gen = Puid(total=1e6, risk=1e15, chars=Chars.ALPHANUM_LOWER)
 run_id = id_gen.generate()
 
+
 def main():
     parser = argparse.ArgumentParser()
     # parser.add_argument("--name", "-n", help="Name for the run. Should be
     # short")
     # parser.add_argument("--notes", help="Notes on the run. Can be long and/or
     # multiline")
-    parser.add_argument("--process", action="store_true", help=("Process "
-                        "immediately, sending log file to remote machine and "
-                        "logging to rerun. Otherwise log file can be "
-                        "transferred later."))
-    parser.add_argument('cmd', nargs=argparse.REMAINDER)
+    parser.add_argument(
+        "--process",
+        action="store_true",
+        help=(
+            "Process "
+            "immediately, sending log file to remote machine and "
+            "logging to rerun. Otherwise log file can be "
+            "transferred later."
+        ),
+    )
+    parser.add_argument("cmd", nargs=argparse.REMAINDER)
 
     args = parser.parse_args()
 
@@ -77,11 +83,11 @@ def main():
     if args.process:
         make_rerun()
 
+
 def start_video():
-    proc = subprocess.run(["ssh", f"{user}@{host}",
-        f"start_video {run_id}"],
-        capture_output=True,
-        text=True)
+    proc = subprocess.run(
+        ["ssh", f"{user}@{host}", f"start_video {run_id}"], capture_output=True, text=True, check=False
+    )
     print(f"Process finished with exit code {proc.returncode}")
     if proc.returncode == 0:
         pids = proc.stdout.strip().splitlines()
@@ -93,19 +99,21 @@ def start_video():
         print(proc.stderr)
         exit(1)
 
+
 def stop_video():
-    subprocess.run(["ssh", f"{user}@{host}", "stop_video"])
+    subprocess.run(["ssh", f"{user}@{host}", "stop_video"], check=False)
+
 
 def make_rerun():
     local_log = KINFER_LOG_PATH / (run_id + ".ndjson")
 
     if local_log.is_file():
         # Send log file
-        subprocess.run(["scp", str(local_log),
-                        f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/kinfer_log.ndjson"])
+        subprocess.run(
+            ["scp", str(local_log), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/kinfer_log.ndjson"], check=False
+        )
     else:
         print(f"Kinfer log file {local_log} not found.")
-
 
     # Setup file for logging progress of these scripts
     Path("/tmp/kbot-progress").unlink(missing_ok=True)
@@ -123,10 +131,11 @@ def make_rerun():
         ["ssh", f"{user}@{host}", cmds],
         stdout=logfile,
         stderr=logfile,
-        preexec_fn=os.setsid # so we can detach from the process
+        preexec_fn=os.setsid,  # so we can detach from the process
     )
 
     print(f"Proccessing continuing on {host}. `tail -f /tmp/kbot-progress` to see output.")
+
 
 if __name__ == "__main__":
     main()

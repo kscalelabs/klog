@@ -1,48 +1,51 @@
-import rerun as rr
 import json
-from pathlib import Path
-import sys
 import subprocess
-import os
-from glob import glob
-from datetime import datetime
-from pytz import utc, timezone
+import sys
 import time
+from datetime import datetime
+from pathlib import Path
+
+import rerun as rr
+from pytz import timezone, utc
+
 pacific = timezone("America/Los_Angeles")
 
 KBOT_LOG_PATH = "/home/syndicate/kbot-logs"
 
-joint_names = ["right_shoulder_pitch_03",
-               "right_shoulder_roll_03",
-               "right_shoulder_yaw_02",
-               "right_elbow_02",
-               "right_wrist_00",
-               "left_shoulder_pitch_03",
-               "left_shoulder_roll_03",
-               "left_shoulder_yaw_02",
-               "left_elbow_02",
-               "left_wrist_00",
-               "right_hip_pitch_04",
-               "right_hip_roll_03",
-               "right_hip_yaw_03",
-               "right_knee_04",
-               "right_ankle_02",
-               "left_hip_pitch_04",
-               "left_hip_roll_03",
-               "left_hip_yaw_03",
-               "left_knee_04",
-               "left_ankle_02"]
+joint_names = [
+    "right_shoulder_pitch_03",
+    "right_shoulder_roll_03",
+    "right_shoulder_yaw_02",
+    "right_elbow_02",
+    "right_wrist_00",
+    "left_shoulder_pitch_03",
+    "left_shoulder_roll_03",
+    "left_shoulder_yaw_02",
+    "left_elbow_02",
+    "left_wrist_00",
+    "right_hip_pitch_04",
+    "right_hip_roll_03",
+    "right_hip_yaw_03",
+    "right_knee_04",
+    "right_ankle_02",
+    "left_hip_pitch_04",
+    "left_hip_roll_03",
+    "left_hip_yaw_03",
+    "left_knee_04",
+    "left_ankle_02",
+]
+
 
 def make_rerun(input_path):
     """Process ndjson file and create rerun visualization"""
     log_path = Path(input_path)
-    
+
     if not log_path.is_file():
         print(f"ERROR: could not find log file at {log_path}")
         exit(2)
 
     print(f"Processing log file: {log_path}")
-    
+
     # Create output file in same directory as input
     rrd_path = log_path.parent / f"{log_path.stem}.rrd"
 
@@ -57,6 +60,7 @@ def make_rerun(input_path):
 
     print(f"Rerun file created: {rrd_path}")
     print(f"To view, run: rerun {rrd_path}")
+
 
 def make_rerun_legacy(run_id):
     """Legacy function for original directory structure"""
@@ -98,20 +102,19 @@ def make_rerun_legacy(run_id):
 
     # Compact file
     print("Compacting rerun file.")
-    subprocess.run(["rerun", "rrd", "compact", "--output", rrd_path,
-        rrd_path])
+    subprocess.run(["rerun", "rrd", "compact", "--output", rrd_path, rrd_path], check=False)
 
     print("Finished compacting. Rerun file is ready.")
 
+
 def get_timestamps(vid_path):
     with open(vid_path.with_suffix(".txt")) as f:
-        next(f) # skip first line which isn't a timestamp
+        next(f)  # skip first line which isn't a timestamp
         datetimes = [
-            datetime.fromtimestamp(int(line.strip()) /
-                1e6, tz=utc).astimezone(pacific)
-            for line in f if line.strip()
+            datetime.fromtimestamp(int(line.strip()) / 1e6, tz=utc).astimezone(pacific) for line in f if line.strip()
         ]
     return datetimes
+
 
 def log_video_data(vid_path):
     real_timestamps = get_timestamps(vid_path)
@@ -177,17 +180,18 @@ def log_file_data(log_path):
             else:
                 rr.log(f"sensors/{key}", rr.Scalars(value))
 
+
 try:
     input_arg = sys.argv[1].strip()
-    
+
     # Check if it's a file path or run ID
-    if input_arg.endswith('.ndjson') or '/' in input_arg:
+    if input_arg.endswith(".ndjson") or "/" in input_arg:
         # It's a file path
         make_rerun(input_arg)
     else:
         # It's a run ID (legacy mode)
         make_rerun_legacy(input_arg)
-        
+
 except IndexError:
     print("usage: python make_rerun.py <ndjson_file_path_or_run_id>")
     print("examples:")
