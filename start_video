@@ -28,17 +28,20 @@ fi
 # Check for uuid collision and fallback to /tmp/<TIMESTAMP>
 if [ -e "$KBOT_LOG_PATH/$id" ]; then
     echo "UUID COLLISION!"
-    run_dir="/tmp/$(date +'%y-%m-%d_%H-%M-%S')"
+    run_dir="/tmp/$(date +'%Y-%m-%d_%H-%M-%S')"
     echo "Videos will be saved to $run_dir for later recovery."
     exit_code=2
 else
     run_dir="$KBOT_LOG_PATH/$1"
-    mkdir -p "$run_dir"
     exit_code=0
 fi
 
+mkdir -p "$run_dir"
+
+date +'%Y-%m-%d_%H-%M-%S' > "$run_dir/timestamp"
+
 front_out="front_cam"
-ffmpeg -f v4l2 \
+exec -a "rec-front_$id" ffmpeg -f v4l2 \
     -loglevel error \
     -framerate 30 \
     -input_format mjpeg \
@@ -48,10 +51,10 @@ ffmpeg -f v4l2 \
     -filter_complex \
         settb=1/1000,setpts=RTCTIME,mpdecimate,split[out][ts]\;[out]setpts=N/FRAME_RATE/TB[out] \
     -map [out] "$run_dir/$front_out.mkv" \
-    -map [ts] -f mkvtimestamp_v2 "$run_dir/$front_out.txt" -vsync 0 & front_pid=$!
+    -map [ts] -f mkvtimestamp_v2 "$run_dir/$front_out.txt" -vsync 0 > /tmp/kbot-progress 2>&1 & front_pid=$!
 
 side_out="side_cam"
-ffmpeg -f v4l2 \
+exec -a "rec-side_$id" ffmpeg -f v4l2 \
     -loglevel error \
     -framerate 30 \
     -input_format mjpeg \
@@ -61,7 +64,7 @@ ffmpeg -f v4l2 \
     -filter_complex \
         settb=1/1000,setpts=RTCTIME,mpdecimate,split[out][ts]\;[out]setpts=N/FRAME_RATE/TB[out] \
     -map [out] "$run_dir/$side_out.mkv" \
-    -map [ts] -f mkvtimestamp_v2 "$run_dir/$side_out.txt" -vsync 0 & side_pid=$!
+    -map [ts] -f mkvtimestamp_v2 "$run_dir/$side_out.txt" -vsync 0 > /tmp/kbot-progress 2>&1 & side_pid=$!
 
 printf "%s\n%s\n" "$front_pid" "$side_pid"
 

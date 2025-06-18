@@ -78,7 +78,7 @@ def make_rerun(run_id):
     print("Finished compacting. Rerun file is ready.")
 
 def get_timestamps(vid_path):
-    with open(vid_path.with_suffix("txt")) as f:
+    with open(vid_path.with_suffix(".txt")) as f:
         next(f) # skip first line which isn't a timestamp
         datetimes = [
             datetime.fromtimestamp(int(line.strip()) /
@@ -95,7 +95,7 @@ def log_video_data(vid_path):
     vid_asset = rr.AssetVideo(path=vid_path)
     rr.log(cam_name, vid_asset, static=True)
 
-    vid_timestamps_ns = vid_asset.read_frame_timestamps_nanos() # TODO check how this works
+    vid_timestamps_ns = vid_asset.read_frame_timestamps_nanos()
 
     rr.send_columns(
         cam_name,

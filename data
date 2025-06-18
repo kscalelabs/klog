@@ -10,7 +10,7 @@ from datetime import datetime
 from pytz import utc, timezone
 pacific = timezone('America/Los_Angeles')
 import argparse
-from puid import Puid
+from puid import Puid, Chars
 import signal
 
 KBOT_LOG_PATH = Path("/home/syndicate/kbot-logs") # on deploymentlaptop
@@ -26,10 +26,10 @@ KINFER_LOG_PATH = Path("/home/dpsh/kinfer-logs")
 #   - KBOT_LOG_PATH/make_rerun.py must exist on the camera laptop
 
 
-# 1 in a trillion chance of uuid conflict if we do 1 million runs 
+# 1 in a trillion chance of uuid conflict if we do 1 million runs
 #   that's ~50 testing runs a day, every day for 50 years.
 #   y'know. just in case.
-id_gen = Puid(total=1e6, risk=1e15)
+id_gen = Puid(total=1e6, risk=1e15, chars=Chars.ALPHANUM_LOWER)
 run_id = id_gen.generate()
 
 def main():
@@ -53,16 +53,20 @@ def main():
     env["KINFER_LOG_PATH"] = str(KINFER_LOG_PATH)
     env["KINFER_LOG_UUID"] = run_id
 
-    proc = subprocess.Popen(args.cmd, env=env)
+    proc = subprocess.Popen(" ".join(args.cmd), env=env, shell=True)
 
     try:
         proc.wait()
     except KeyboardInterrupt:
         print("Sending extra ctrl-c to process")
-        proc.send_signal(signal.SIGINT) 
+        proc.send_signal(signal.SIGINT)
 
         try:
             proc.wait(timeout=5)
+        except KeyboardInterrupt:
+            print("Caught another ctrl-c. Killing process")
+            proc.kill()
+            proc.wait()
         except subprocess.TimeoutExpired:
             print("Subprocess did not exit, killing it...")
             proc.kill()
@@ -78,28 +82,36 @@ def start_video():
         f"start_video {run_id}"],
         capture_output=True,
         text=True)
+    print(f"Process finished with exit code {proc.returncode}")
     if proc.returncode == 0:
         pids = proc.stdout.strip().splitlines()
         print(f"Recording started. Ffmpeg pids: {pids}")
         return pids
     else:
         print("Failed to start recording")
+        print(proc.stdout)
+        print(proc.stderr)
         exit(1)
 
 def stop_video():
     subprocess.run(["ssh", f"{user}@{host}", "stop_video"])
 
 def make_rerun():
-    local_log = KINFER_LOG_PATH / run_id
+    local_log = KINFER_LOG_PATH / (run_id + ".ndjson")
 
-    # Send log file
-    subprocess.run(["scp", str(local_log), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/"])
+    if local_log.is_file():
+        # Send log file
+        subprocess.run(["scp", str(local_log),
+                        f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/kinfer_log.ndjson"])
+    else:
+        print(f"Kinfer log file {local_log} not found.")
+
 
     # Setup file for logging progress of these scripts
     Path("/tmp/kbot-progress").unlink(missing_ok=True)
     logfile = open("/tmp/kbot-progress", "a")
 
-    print("Running remote script.")
+    print("Generating rerun log.")
     cmds = f"""
     rm /tmp/kbot-progress 2>/dev/null # delete progress file if it exists
     source ~/.bashrc && conda activate rerun

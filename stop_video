@@ -7,16 +7,25 @@ KBOT_LOG_PATH="/home/syndicate/kbot-logs"
 cam_blue='/dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_A250106000203841-video-index0' # front
 cam_red='/dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_A250411000405010-video-index0' # side
 
-# Check for uuid passed
-if [ -z "$1" ]; then
-    echo "$USAGE"
-    exit 1
+# Get id from named processes
+name=$(ps -o args= $(lsof -t $cam_blue))
+if [[ $name =~ rec-.+_.+ ]]; then
+    id=$(printf "$name" | awk '{print $1}' | awk -F'_' '{print $NF}')
+    echo "Run id: $id"
 else
-    id=$(printf $1 | sed 's/^\s*//;s/\s*$//') # strip leading & trailing whitespace
+    echo "Failed to find run uuid from process name. Was recording started with \`start_video\`?"
 fi
 
+# Kill processes
 kill -s SIGTERM $(lsof -t $cam_blue) 2>/dev/null
 kill -s SIGTERM $(lsof -t $cam_red) 2>/dev/null
+
+# Only proceed if an id was found
+if [ -z "$id" ]; then
+    exit 2
+fi
+
+sleep 1
 
 # Convert videos
 shopt -s nullglob # so it doesn't run if no mkv files
@@ -26,6 +35,7 @@ vids=()
 for vid in "$KBOT_LOG_PATH/$id/"*.mkv; do
     new_vid="${vid%.mkv}.mp4"
     vids+=("$vid")
+    echo "$vid"
     pv -p -e -r -f -w 60 "$vid" | \
     ffmpeg -i pipe:0 \
         -loglevel error \
@@ -44,7 +54,7 @@ for i in "${!pids[@]}"; do
 done
 
 if $all_success; then
-    rm "$KBOT_LOG_PATH/$id/"*.mkv
+    rm "$KBOT_LOG_PATH/$id/"*.mkv 2>/dev/null
     exit 0
 else
     exit 1
