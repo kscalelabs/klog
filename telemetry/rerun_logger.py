@@ -1,4 +1,4 @@
-"""Utility for logging ndjson data to rerun"""
+"""Utility for logging ndjson data to rerun."""
 
 import argparse
 import logging
@@ -9,33 +9,13 @@ import colorlogging
 import rerun as rr
 
 from telemetry.make_rerun import log_file_data
+from telemetry.utils import load_joint_names
 
 logger = logging.getLogger(__name__)
 
-from typing import Sequence
 
-import yaml
-
-_CFG_DIR = Path(__file__).parent.parent / "configs"
-
-
-def load_joint_names(robot: str = "zbot") -> Sequence[str]:
-    """Return the ordered list of joint names for `robot`.
-    Looks for `<package>/configs/{robot}.yaml` with a top-level key `joint_names`.
-    """
-    cfg_file = _CFG_DIR / f"{robot}.yaml"
-    if not cfg_file.is_file():
-        raise FileNotFoundError(f"No config file at {cfg_file}")
-    with cfg_file.open() as f:
-        cfg: dict[str, object] = yaml.safe_load(f)
-    names = cfg.get("joint_names")
-    if not names:
-        raise ValueError(f"`joint_names` missing or empty in {cfg_file}")
-    return list(names)
-
-
-def make_rerun_from_ndjson(log_path: str) -> None:
-    """Process ndjson file and create rerun visualization"""
+def make_rerun_from_ndjson(log_path: str, robot: str) -> None:
+    """Process ndjson file and create rerun visualization."""
     log_path = Path(log_path)
 
     if not log_path.is_file():
@@ -53,7 +33,7 @@ def make_rerun_from_ndjson(log_path: str) -> None:
 
     # Log data from kinfer log file
     logger.info("Logging data into rerun")
-    log_file_data(log_path)
+    log_file_data(log_path, load_joint_names(robot))
 
     logger.info("Rerun file created: %s", rrd_path)
     logger.info("To view, run: rerun %s", rrd_path)
@@ -62,9 +42,10 @@ def make_rerun_from_ndjson(log_path: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Process a kinfer log file and create a rerun visualization")
     parser.add_argument("log_path", type=str, help="Path to the kinfer log file")
+    parser.add_argument("--robot", type=str, default="zbot", help="Robot name")
     args = parser.parse_args()
 
-    make_rerun_from_ndjson(args.log_path)
+    make_rerun_from_ndjson(args.log_path, args.robot)
 
 
 if __name__ == "__main__":

@@ -4,39 +4,19 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Sequence
 
 import rerun as rr
 from pytz import timezone, utc
+
+from telemetry.utils import load_joint_names
 
 pacific = timezone("America/Los_Angeles")
 
 KBOT_LOG_PATH = "/home/syndicate/kbot-logs"
 
-joint_names = [
-    "right_shoulder_pitch_03",
-    "right_shoulder_roll_03",
-    "right_shoulder_yaw_02",
-    "right_elbow_02",
-    "right_wrist_00",
-    "left_shoulder_pitch_03",
-    "left_shoulder_roll_03",
-    "left_shoulder_yaw_02",
-    "left_elbow_02",
-    "left_wrist_00",
-    "right_hip_pitch_04",
-    "right_hip_roll_03",
-    "right_hip_yaw_03",
-    "right_knee_04",
-    "right_ankle_02",
-    "left_hip_pitch_04",
-    "left_hip_roll_03",
-    "left_hip_yaw_03",
-    "left_knee_04",
-    "left_ankle_02",
-]
 
-
-def make_rerun(run_id):
+def make_rerun(run_id, robot):
     print(f"Creating rerun file for run: {run_id}")
     data_dir = Path(KBOT_LOG_PATH)
 
@@ -62,7 +42,7 @@ def make_rerun(run_id):
 
     # Log data from kinfer log file
     print("Logging data into rerun")
-    log_file_data(log_path)
+    log_file_data(log_path, load_joint_names(robot))
 
     # TODO do this properly lol
     while list(run_dir.glob("*.mkv")):
@@ -106,7 +86,7 @@ def log_video_data(vid_path):
     )
 
 
-def log_file_data(log_path):
+def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
     # Data from log file
     data_lines = []
     with open(log_path, "r") as f:
@@ -161,4 +141,4 @@ except IndexError:
     exit(1)
 
 if __name__ == "__main__":
-    make_rerun(run_id)
+    make_rerun(run_id, "kbot")
