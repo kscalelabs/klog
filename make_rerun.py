@@ -33,7 +33,33 @@ joint_names = ["right_shoulder_pitch_03",
                "left_knee_04",
                "left_ankle_02"]
 
-def make_rerun(run_id):
+def make_rerun(input_path):
+    """Process ndjson file and create rerun visualization"""
+    log_path = Path(input_path)
+    
+    if not log_path.is_file():
+        print(f"ERROR: could not find log file at {log_path}")
+        exit(2)
+
+    print(f"Processing log file: {log_path}")
+    
+    # Create output file in same directory as input
+    rrd_path = log_path.parent / f"{log_path.stem}.rrd"
+
+    ## Rerun things
+    print(f"Initializing rerun. Will save file to {rrd_path}.")
+    rr.init("kinfer-log-viewer")
+    rr.save(rrd_path)
+
+    # Log data from kinfer log file
+    print("Logging data into rerun")
+    log_file_data(log_path)
+
+    print(f"Rerun file created: {rrd_path}")
+    print(f"To view, run: rerun {rrd_path}")
+
+def make_rerun_legacy(run_id):
+    """Legacy function for original directory structure"""
     print(f"Creating rerun file for run: {run_id}")
     data_dir = Path(KBOT_LOG_PATH)
 
@@ -152,10 +178,19 @@ def log_file_data(log_path):
                 rr.log(f"sensors/{key}", rr.Scalars(value))
 
 try:
-    run_id = sys.argv[1].strip()
+    input_arg = sys.argv[1].strip()
+    
+    # Check if it's a file path or run ID
+    if input_arg.endswith('.ndjson') or '/' in input_arg:
+        # It's a file path
+        make_rerun(input_arg)
+    else:
+        # It's a run ID (legacy mode)
+        make_rerun_legacy(input_arg)
+        
 except IndexError:
-    print("usage: python make_rerun.py <UUID>")
+    print("usage: python make_rerun.py <ndjson_file_path_or_run_id>")
+    print("examples:")
+    print("  python make_rerun.py /path/to/your/file.ndjson")
+    print("  python make_rerun.py run_uuid  # legacy mode")
     exit(1)
-
-if __name__ == "__main__":
-    make_rerun(run_id)
