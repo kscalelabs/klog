@@ -13,6 +13,7 @@ import numpy.typing as npt
 import rerun as rr
 import trimesh
 import urdfpy
+from urdfpy import urdf as _urdf, utils as _u
 
 from telemetry.utils import download_robot_assets
 
@@ -53,8 +54,6 @@ def _patch_mesh_loader(urdf_file: Path) -> None:
 
     Relative to the directory that contains `urdf_file`.
     """
-    from urdfpy import urdf as _urdf, utils as _u
-
     # Keep a reference to the original function so we can still call it:
     orig_load_meshes: Callable[..., object] = _u.load_meshes
 

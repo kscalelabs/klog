@@ -65,9 +65,7 @@ def main() -> None:
     env["KINFER_LOG_PATH"] = str(KINFER_LOG_PATH)
     env["KINFER_LOG_UUID"] = run_id
 
-    proc: subprocess.Popen[str] = subprocess.Popen(
-        " ".join(args.cmd), env=env, shell=True, text=True
-    )
+    proc: subprocess.Popen[str] = subprocess.Popen(" ".join(args.cmd), env=env, shell=True, text=True)
 
     try:
         proc.wait()
