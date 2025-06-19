@@ -1,19 +1,9 @@
 """URDF visualization and animation utilities using Rerun."""
 
-# telemetry/test_urdf.py
-# --------------------------------------------------------------------------- #
-#  View a URDF in Rerun and animate one of its revolute joints in-place.      #
-# --------------------------------------------------------------------------- #
-from __future__ import annotations
-
 import argparse
 import asyncio
 import logging
 import math
-
-# --------------------------------------------------------------------- #
-#  Dump every joint's static transform (origin) + axis                  #
-# --------------------------------------------------------------------- #
 from pathlib import Path
 from typing import Dict, Sequence
 
@@ -35,7 +25,6 @@ def deg(rad: float) -> float:
 
 
 def dump_joint_origins(urdf: urdfpy.URDF) -> None:
-    logger.info("\n=== URDF joint frames ==========================================")
     for j in urdf.joints:
         # origin is 4×4 T_child_parent  (joint → parent-link frame)
         transform_matrix: object = np.asarray(j.origin) if j.origin is not None else np.eye(4)
@@ -50,18 +39,12 @@ def dump_joint_origins(urdf: urdfpy.URDF) -> None:
         if j.joint_type in {"revolute", "prismatic"}:
             info += f"   axis = {axis}"
         logger.info(info)
-    logger.info("=================================================================\n")
 
 
 def axis_in_parent(joint: urdfpy.Joint) -> object:
     axis: object = np.asarray(joint.axis).astype(float)  # joint axis in joint frame
     rotation_matrix: object = joint.origin[:3, :3]  # 3×3 rotation from joint→parent
     return (rotation_matrix @ axis).astype(float)
-
-
-# --------------------------------------------------------------------------- #
-# ---- quick monkey-patch so urdfpy resolves "meshes/…" relative to folder --- #
-# --------------------------------------------------------------------------- #
 
 
 def _patch_mesh_loader(urdf_file: Path) -> None:
@@ -85,11 +68,6 @@ def _patch_mesh_loader(urdf_file: Path) -> None:
     # Patch BOTH references inside urdfpy:
     _u.load_meshes = load_meshes_fixed  # utils copy
     _urdf.load_meshes = load_meshes_fixed  # alias used by URDF.load()
-
-
-# --------------------------------------------------------------------------- #
-# ----------------------------  UrdfTree helper  ---------------------------- #
-# --------------------------------------------------------------------------- #
 
 
 def link_entity_path(urdf: urdfpy.URDF, link_name: str, urdf_file: Path) -> str:
@@ -121,7 +99,6 @@ class UrdfTree:
         self.joints: Dict[str, urdfpy.Joint] = {j.name: j for j in robot.joints}
         self.parent_joint_of_link: dict[str, urdfpy.Joint] = {j.child: j for j in robot.joints}
 
-    # ------------- entity-path helpers ------------------------------------ #
     def _link_path(self, link_name: str) -> str:
         pj: urdfpy.Joint | None = self.parent_joint_of_link.get(link_name)
         if pj is None:
@@ -135,7 +112,6 @@ class UrdfTree:
     def link_path(self, link: urdfpy.Link) -> str:
         return self._link_path(link.name)
 
-    # ---------------------------------------------------------------------- #
     def joint_child_link(self, joint: urdfpy.Joint) -> urdfpy.Link:
         return self.links[joint.child]
 
@@ -144,11 +120,6 @@ class UrdfTree:
         transform_matrix: object = np.asarray(joint.origin) if joint.origin is not None else np.eye(4)
         rotation_matrix: object = transform_matrix[:3, :3]
         return (rotation_matrix @ axis_local).tolist()
-
-
-# --------------------------------------------------------------------------- #
-# -----------------------------  demo logic  -------------------------------- #
-# --------------------------------------------------------------------------- #
 
 
 async def animate_one_joint(robot_cls: str, joint_name: str) -> None:
@@ -207,11 +178,8 @@ async def animate_one_joint(robot_cls: str, joint_name: str) -> None:
 
         await asyncio.sleep(0.02)
 
-    logger.info("✅  Finished – close the viewer to exit.")
+    logger.info("Finished – close the viewer to exit.")
     await asyncio.Event().wait()
-
-
-# --------------------------------------------------------------------------- #
 
 
 def main() -> None:

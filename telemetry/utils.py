@@ -13,11 +13,15 @@ from kscale.web.utils import get_robots_dir, should_refresh_file
 
 logger = logging.getLogger(__name__)
 
-# -----------------------------------------------------------------------------#
-# Local config helpers                                                         #
-# -----------------------------------------------------------------------------#
 
-_CFG_DIR = Path(__file__).parent / "configs"
+CONFIG_PATH = Path(__file__).parent / "configs"
+
+__all__ = [
+    "load_joint_names",
+    "download_robot_assets",
+    "get_robot_metadata",
+    "download_robot_and_metadata",
+]
 
 
 def load_joint_names(robot: str) -> Sequence[str]:
@@ -26,7 +30,7 @@ def load_joint_names(robot: str) -> Sequence[str]:
     Expects a YAML file at `<package>/configs/{robot}.yaml`
     with a top-level key `joint_names:`.
     """
-    cfg_file = _CFG_DIR / f"{robot}.yaml"
+    cfg_file = CONFIG_PATH / f"{robot}.yaml"
     if not cfg_file.is_file():
         raise FileNotFoundError(f"No config file found: {cfg_file}")
 
@@ -38,11 +42,6 @@ def load_joint_names(robot: str) -> Sequence[str]:
         raise ValueError(f"`joint_names` missing or empty in {cfg_file}")
 
     return list(names)
-
-
-# -----------------------------------------------------------------------------#
-# Remote asset helpers (K-Scale cloud)                                         #
-# -----------------------------------------------------------------------------#
 
 
 async def download_robot_assets(class_name: str, *, cache: bool = True) -> Path:
@@ -100,15 +99,3 @@ async def download_robot_and_metadata(class_name: str, *, cache: bool = True) ->
         get_robot_metadata(class_name, cache=cache),
     )
     return assets_dir, metadata
-
-
-# -----------------------------------------------------------------------------#
-# Exports                                                                      #
-# -----------------------------------------------------------------------------#
-
-__all__ = [
-    "load_joint_names",
-    "download_robot_assets",
-    "get_robot_metadata",
-    "download_robot_and_metadata",
-]
