@@ -4,3 +4,8 @@ rerun-sdk
 urdfpy
 puid
 colorlogging
+kscale
+numpy
+pytz
+trimesh
+pyyaml
