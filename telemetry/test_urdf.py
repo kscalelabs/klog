@@ -5,13 +5,14 @@ import asyncio
 import logging
 import math
 from pathlib import Path
-from typing import Dict, Sequence
+from typing import Callable, Sequence
 
 import colorlogging
 import numpy as np
+import numpy.typing as npt
 import rerun as rr
 import trimesh
-import urdfpy  # v0.0.22
+import urdfpy
 
 from telemetry.utils import download_robot_assets
 
@@ -27,10 +28,10 @@ def deg(rad: float) -> float:
 def dump_joint_origins(urdf: urdfpy.URDF) -> None:
     for j in urdf.joints:
         # origin is 4×4 T_child_parent  (joint → parent-link frame)
-        transform_matrix: object = np.asarray(j.origin) if j.origin is not None else np.eye(4)
-        xyz: object = transform_matrix[:3, 3]
-        rpy: object = trimesh.transformations.euler_from_matrix(transform_matrix[:3, :3], axes="sxyz")
-        axis: object = np.asarray(j.axis, dtype=float)
+        transform_matrix: npt.NDArray[np.float64] = np.asarray(j.origin) if j.origin is not None else np.eye(4)
+        xyz: npt.NDArray[np.float64] = transform_matrix[:3, 3]
+        rpy: npt.NDArray[np.float64] = trimesh.transformations.euler_from_matrix(transform_matrix[:3, :3], axes="sxyz")
+        axis: npt.NDArray[np.float64] = np.asarray(j.axis, dtype=float)
         info: str = (
             f"{j.name:25} | {j.joint_type:9} | "
             f"xyz = [{xyz[0]: .4f} {xyz[1]: .4f} {xyz[2]: .4f}] m   "
@@ -41,9 +42,9 @@ def dump_joint_origins(urdf: urdfpy.URDF) -> None:
         logger.info(info)
 
 
-def axis_in_parent(joint: urdfpy.Joint) -> object:
-    axis: object = np.asarray(joint.axis).astype(float)  # joint axis in joint frame
-    rotation_matrix: object = joint.origin[:3, :3]  # 3×3 rotation from joint→parent
+def axis_in_parent(joint: urdfpy.Joint) -> npt.NDArray[np.float64]:
+    axis: npt.NDArray[np.float64] = np.asarray(joint.axis).astype(float)  # joint axis in joint frame
+    rotation_matrix: npt.NDArray[np.float64] = joint.origin[:3, :3]  # 3×3 rotation from joint→parent
     return (rotation_matrix @ axis).astype(float)
 
 
@@ -55,7 +56,7 @@ def _patch_mesh_loader(urdf_file: Path) -> None:
     from urdfpy import urdf as _urdf, utils as _u
 
     # Keep a reference to the original function so we can still call it:
-    orig_load_meshes: object = _u.load_meshes
+    orig_load_meshes: Callable[..., object] = _u.load_meshes
 
     urdf_dir: Path = urdf_file.parent.resolve()
 
@@ -95,8 +96,8 @@ class UrdfTree:
     def __init__(self, robot: urdfpy.URDF) -> None:
         self.robot: urdfpy.URDF = robot
         self.name: str = robot.name or "robot"
-        self.links: Dict[str, urdfpy.Link] = {link.name: link for link in robot.links}
-        self.joints: Dict[str, urdfpy.Joint] = {j.name: j for j in robot.joints}
+        self.links: dict[str, urdfpy.Link] = {link.name: link for link in robot.links}
+        self.joints: dict[str, urdfpy.Joint] = {j.name: j for j in robot.joints}
         self.parent_joint_of_link: dict[str, urdfpy.Joint] = {j.child: j for j in robot.joints}
 
     def _link_path(self, link_name: str) -> str:
@@ -116,9 +117,9 @@ class UrdfTree:
         return self.links[joint.child]
 
     def joint_axis_world(self, joint: urdfpy.Joint) -> Sequence[float]:
-        axis_local: object = np.asarray(joint.axis, dtype=float)
-        transform_matrix: object = np.asarray(joint.origin) if joint.origin is not None else np.eye(4)
-        rotation_matrix: object = transform_matrix[:3, :3]
+        axis_local: npt.NDArray[np.float64] = np.asarray(joint.axis, dtype=float)
+        transform_matrix: npt.NDArray[np.float64] = np.asarray(joint.origin) if joint.origin is not None else np.eye(4)
+        rotation_matrix: npt.NDArray[np.float64] = transform_matrix[:3, :3]
         return (rotation_matrix @ axis_local).tolist()
 
 
@@ -145,10 +146,10 @@ async def animate_one_joint(robot_cls: str, joint_name: str) -> None:
 
     # Fixed transform from the parent-link frame to the child-link frame
     # when the joint angle is ZERO (i.e. the <origin> pose in the URDF):
-    transform_fixed: object = joint.get_child_pose()  # 4×4 homogeneous matrix
+    transform_fixed: npt.NDArray[np.float64] = joint.get_child_pose()  # 4×4 homogeneous matrix
 
     # The joint axis expressed in the *parent* link frame:
-    axis_parent: object = axis_in_parent(joint)  # already defined helper
+    axis_parent: npt.NDArray[np.float64] = axis_in_parent(joint)  # already defined helper
 
     rr.init(f"{robot_cls}-urdf-demo", spawn=True)
     rr.log_file_from_path(urdf_file, static=True)
@@ -158,13 +159,15 @@ async def animate_one_joint(robot_cls: str, joint_name: str) -> None:
         angle: float = math.sin(step * 0.02) * 0.8  # whatever profile you like
 
         # 4×4 rotation about the joint axis, in the parent frame:
-        transform_dynamic: object = trimesh.transformations.rotation_matrix(angle, axis_parent, point=[0, 0, 0])
+        transform_dynamic: npt.NDArray[np.float64] = trimesh.transformations.rotation_matrix(
+            angle, axis_parent, point=[0, 0, 0]
+        )
 
         # Combine fixed + dynamic:
-        transform_total: object = transform_fixed @ transform_dynamic  # parent ➜ child at this step
+        transform_total: npt.NDArray[np.float64] = transform_fixed @ transform_dynamic  # parent ➜ child at this step
 
         # Extract translation and rotation components for new Transform3D API:
-        translation: object = transform_total[:3, 3]  # (x, y, z) w.r.t. the parent link
+        translation: npt.NDArray[np.float64] = transform_total[:3, 3]  # (x, y, z) w.r.t. the parent link
         rotation: rr.RotationAxisAngle = rr.RotationAxisAngle(axis_parent, angle)
 
         rr.log(
@@ -186,7 +189,7 @@ def main() -> None:
     ap: argparse.ArgumentParser = argparse.ArgumentParser()
     ap.add_argument("--robot", "-r", default="zbot")
     ap.add_argument("--joint", "-j", default="right_hip_yaw")
-    args: object = ap.parse_args()
+    args: argparse.Namespace = ap.parse_args()
 
     asyncio.run(animate_one_joint(args.robot, args.joint))
 

@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+from typing import TextIO
 
 import colorlogging
 from puid import Chars, Puid
@@ -64,7 +65,9 @@ def main() -> None:
     env["KINFER_LOG_PATH"] = str(KINFER_LOG_PATH)
     env["KINFER_LOG_UUID"] = run_id
 
-    proc: subprocess.Popen[str] = subprocess.Popen(" ".join(args.cmd), env=env, shell=True)
+    proc: subprocess.Popen[str] = subprocess.Popen(
+        " ".join(args.cmd), env=env, shell=True, text=True
+    )
 
     try:
         proc.wait()
@@ -122,7 +125,7 @@ def make_rerun() -> None:
 
     # Setup file for logging progress of these scripts
     Path("/tmp/kbot-progress").unlink(missing_ok=True)
-    logfile: object = open("/tmp/kbot-progress", "a")
+    logfile: TextIO = open("/tmp/kbot-progress", "a")
 
     logger.info("Generating rerun log.")
     cmds: str = f"""
@@ -137,6 +140,7 @@ def make_rerun() -> None:
         stdout=logfile,
         stderr=logfile,
         start_new_session=True,  # safer alternative to preexec_fn=os.setsid
+        text=True,
     )
 
     logger.info("Processing continuing on %s. `tail -f /tmp/kbot-progress` to see output.", host)

@@ -7,9 +7,11 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 import colorlogging
+import numpy as np
+import numpy.typing as npt
 import rerun as rr
 from pytz import timezone, utc
 
@@ -84,7 +86,7 @@ def log_video_data(vid_path: Path) -> None:
     vid_asset: rr.AssetVideo = rr.AssetVideo(path=vid_path)
     rr.log(cam_name, vid_asset, static=True)
 
-    vid_timestamps_ns: object = vid_asset.read_frame_timestamps_nanos()
+    vid_timestamps_ns: npt.NDArray[np.int64] = vid_asset.read_frame_timestamps_nanos()
 
     rr.send_columns(
         cam_name,
@@ -95,13 +97,14 @@ def log_video_data(vid_path: Path) -> None:
 
 def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
     # Data from log file
-    data_lines: list[dict[str, object]] = []
+    data_lines: list[dict[str, Any]] = []
     with open(log_path, "r") as f:
         for line in f:
             data_lines.append(json.loads(line))
 
     for data in data_lines:
-        time: float = data.pop("t_us") / 1e6
+        time_us: Any = data.pop("t_us")
+        time: float = float(time_us) / 1e6
         rr.set_time("time", timestamp=time)
 
         for key, value in data.items():
@@ -113,32 +116,38 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
             # Joint info
             if key == "joint_angles":
                 for i, val in enumerate(value):
-                    rr.log(f"joint/angles/{joint_names[i]}", rr.Scalars(val))
+                    rr.log(f"joint/angles/{joint_names[i]}", rr.Scalars([float(val)]))
             elif key == "joint_vels":
                 for i, val in enumerate(value):
-                    rr.log(f"joint/vels/{joint_names[i]}", rr.Scalars(val))
+                    rr.log(f"joint/vels/{joint_names[i]}", rr.Scalars([float(val)]))
 
             # Control
             elif key == "command":
                 for i, val in enumerate(value):
-                    rr.log(f"control/command/{joint_names[i]}", rr.Scalars(val))
+                    rr.log(f"control/command/{joint_names[i]}", rr.Scalars([float(val)]))
             elif key == "output":
                 for i, val in enumerate(value):
-                    rr.log(f"control/output/{joint_names[i]}", rr.Scalars(val))
+                    rr.log(f"control/output/{joint_names[i]}", rr.Scalars([float(val)]))
 
             # Sensors
             elif key == "projected_g":
-                rr.log("sensors/projected_g_comps", rr.Scalars(value))
-                rr.log("sensors/projected_g", rr.Arrows3D(vectors=value))
+                scalar_values = [float(v) for v in value]
+                rr.log("sensors/projected_g_comps", rr.Scalars(scalar_values))
+                rr.log("sensors/projected_g", rr.Arrows3D(vectors=[scalar_values]))
             elif key == "accel":
-                rr.log("sensors/accel_comps", rr.Scalars(value))
-                rr.log("sensors/accel", rr.Arrows3D(vectors=value))
+                scalar_values = [float(v) for v in value]
+                rr.log("sensors/accel_comps", rr.Scalars(scalar_values))
+                rr.log("sensors/accel", rr.Arrows3D(vectors=[scalar_values]))
             elif key == "gyro":
-                rr.log("sensors/gyro_comps", rr.Scalars(value))
-                rr.log("sensors/gyro", rr.Arrows3D(vectors=value))
+                scalar_values = [float(v) for v in value]
+                rr.log("sensors/gyro_comps", rr.Scalars(scalar_values))
+                rr.log("sensors/gyro", rr.Arrows3D(vectors=[scalar_values]))
             # Catch-all, everything else goes in sensors
+            elif isinstance(value, (list, tuple)):
+                scalar_values = [float(v) for v in value]
+                rr.log(f"sensors/{key}", rr.Scalars(scalar_values))
             else:
-                rr.log(f"sensors/{key}", rr.Scalars(value))
+                rr.log(f"sensors/{key}", rr.Scalars([float(value)]))
 
 
 try:
