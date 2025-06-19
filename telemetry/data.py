@@ -1,20 +1,20 @@
 #!/home/dpsh/miniconda/bin/python
+"""Data collection utilities for telemetry package."""
 
+import argparse
 import os
+import signal
 import subprocess
+import sys
 from pathlib import Path
 
+from puid import Chars, Puid
 from pytz import timezone
 
 pacific = timezone("America/Los_Angeles")
-import argparse
-import signal
-
-from puid import Chars, Puid
-
 KBOT_LOG_PATH = Path("/home/syndicate/kbot-logs")  # on deploymentlaptop
-user = "syndicate"
-host = "deploymentlaptop"
+user: str = "syndicate"
+host: str = "deploymentlaptop"
 
 KINFER_LOG_PATH = Path("/home/dpsh/kinfer-logs")
 
@@ -28,11 +28,11 @@ KINFER_LOG_PATH = Path("/home/dpsh/kinfer-logs")
 # 1 in a trillion chance of uuid conflict if we do 1 million runs
 #   that's ~50 testing runs a day, every day for 50 years.
 #   y'know. just in case.
-id_gen = Puid(total=1e6, risk=1e15, chars=Chars.ALPHANUM_LOWER)
-run_id = id_gen.generate()
+id_gen: Puid = Puid(total=1e6, risk=1e15, chars=Chars.ALPHANUM_LOWER)
+run_id: str = id_gen.generate()
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     # parser.add_argument("--name", "-n", help="Name for the run. Should be
     # short")
@@ -55,11 +55,11 @@ def main():
     start_video()
 
     # Passthrough user commmand, with environment set up and nice error handling
-    env = os.environ.copy()
+    env: dict[str, str] = os.environ.copy()
     env["KINFER_LOG_PATH"] = str(KINFER_LOG_PATH)
     env["KINFER_LOG_UUID"] = run_id
 
-    proc = subprocess.Popen(" ".join(args.cmd), env=env, shell=True)
+    proc: subprocess.Popen[str] = subprocess.Popen(" ".join(args.cmd), env=env, shell=True)
 
     try:
         proc.wait()
@@ -84,28 +84,28 @@ def main():
         make_rerun()
 
 
-def start_video():
-    proc = subprocess.run(
+def start_video() -> list[str] | None:
+    proc: subprocess.CompletedProcess[str] = subprocess.run(
         ["ssh", f"{user}@{host}", f"start_video {run_id}"], capture_output=True, text=True, check=False
     )
     print(f"Process finished with exit code {proc.returncode}")
     if proc.returncode == 0:
-        pids = proc.stdout.strip().splitlines()
+        pids: list[str] = proc.stdout.strip().splitlines()
         print(f"Recording started. Ffmpeg pids: {pids}")
         return pids
     else:
         print("Failed to start recording")
         print(proc.stdout)
         print(proc.stderr)
-        exit(1)
+        sys.exit(1)
 
 
-def stop_video():
+def stop_video() -> None:
     subprocess.run(["ssh", f"{user}@{host}", "stop_video"], check=False)
 
 
-def make_rerun():
-    local_log = KINFER_LOG_PATH / (run_id + ".ndjson")
+def make_rerun() -> None:
+    local_log: Path = KINFER_LOG_PATH / (run_id + ".ndjson")
 
     if local_log.is_file():
         # Send log file
@@ -117,10 +117,10 @@ def make_rerun():
 
     # Setup file for logging progress of these scripts
     Path("/tmp/kbot-progress").unlink(missing_ok=True)
-    logfile = open("/tmp/kbot-progress", "a")
+    logfile: object = open("/tmp/kbot-progress", "a")
 
     print("Generating rerun log.")
-    cmds = f"""
+    cmds: str = f"""
     rm /tmp/kbot-progress 2>/dev/null # delete progress file if it exists
     source ~/.bashrc && conda activate rerun
 
@@ -131,7 +131,7 @@ def make_rerun():
         ["ssh", f"{user}@{host}", cmds],
         stdout=logfile,
         stderr=logfile,
-        preexec_fn=os.setsid,  # so we can detach from the process
+        start_new_session=True,  # safer alternative to preexec_fn=os.setsid
     )
 
     print(f"Proccessing continuing on {host}. `tail -f /tmp/kbot-progress` to see output.")

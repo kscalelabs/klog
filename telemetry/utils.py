@@ -21,8 +21,7 @@ _CFG_DIR = Path(__file__).parent / "configs"
 
 
 def load_joint_names(robot: str) -> Sequence[str]:
-    """
-    Return the ordered list of joint names for *robot*.
+    """Return the ordered list of joint names for *robot*.
 
     Expects a YAML file at `<package>/configs/{robot}.yaml`
     with a top-level key `joint_names:`.
@@ -47,9 +46,9 @@ def load_joint_names(robot: str) -> Sequence[str]:
 
 
 async def download_robot_assets(class_name: str, *, cache: bool = True) -> Path:
-    """
-    Download (or reuse) the compressed robot bundle for *class_name* and
-    return the **directory** that now contains:
+    """Download (or reuse) the compressed robot bundle for *class_name*.
+
+    Return the **directory** that now contains:
 
         robot.urdf
         meshes/…
@@ -67,8 +66,7 @@ async def download_robot_assets(class_name: str, *, cache: bool = True) -> Path:
 
 
 async def get_robot_metadata(class_name: str, *, cache: bool = True) -> dict:
-    """
-    Retrieve metadata for *class_name* as a plain `dict`.
+    """Retrieve metadata for *class_name* as a plain `dict`.
 
     Cached in `~/.kscale/robots/<class_name>/metadata.json`.
     """
@@ -90,13 +88,10 @@ async def get_robot_metadata(class_name: str, *, cache: bool = True) -> dict:
     return meta_obj.model_dump()
 
 
-async def download_robot_and_metadata(
-    class_name: str, *, cache: bool = True
-) -> Tuple[Path, dict]:
-    """
-    Convenience wrapper to fetch both the asset bundle and metadata in parallel.
+async def download_robot_and_metadata(class_name: str, *, cache: bool = True) -> Tuple[Path, dict]:
+    """Convenience wrapper to fetch both the asset bundle and metadata in parallel.
 
-    Returns
+    Returns:
     -------
     (assets_directory, metadata_dict)
     """

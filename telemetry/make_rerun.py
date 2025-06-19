@@ -1,3 +1,5 @@
+"""Rerun log generation utilities for telemetry data."""
+
 import json
 import subprocess
 import sys
@@ -13,27 +15,27 @@ from telemetry.utils import load_joint_names
 
 pacific = timezone("America/Los_Angeles")
 
-KBOT_LOG_PATH = "/home/syndicate/kbot-logs"
+KBOT_LOG_PATH: str = "/home/syndicate/kbot-logs"
 
 
-def make_rerun(run_id, robot):
+def make_rerun(run_id: str, robot: str) -> None:
     print(f"Creating rerun file for run: {run_id}")
-    data_dir = Path(KBOT_LOG_PATH)
+    data_dir: Path = Path(KBOT_LOG_PATH)
 
-    run_dir = data_dir / run_id
+    run_dir: Path = data_dir / run_id
 
     if not run_dir.is_dir():
         print(f"ERROR: could not find run {run_id} in {data_dir}")
-        exit(2)
+        sys.exit(2)
 
     print(f"Target directory for this run: {run_dir}")
-    log_path = run_dir / "kinfer_log.ndjson"
+    log_path: Path = run_dir / "kinfer_log.ndjson"
 
     if not log_path.is_file():
         print("No log file found!")
-        exit(3)
+        sys.exit(3)
 
-    rrd_path = run_dir / "run.rrd"
+    rrd_path: Path = run_dir / "run.rrd"
 
     ## Rerun things
     print(f"Initializing rerun. Will save file to {rrd_path}.")
@@ -60,24 +62,24 @@ def make_rerun(run_id, robot):
     print("Finished compacting. Rerun file is ready.")
 
 
-def get_timestamps(vid_path):
+def get_timestamps(vid_path: Path) -> list[datetime]:
     with open(vid_path.with_suffix(".txt")) as f:
         next(f)  # skip first line which isn't a timestamp
-        datetimes = [
+        datetimes: list[datetime] = [
             datetime.fromtimestamp(int(line.strip()) / 1e6, tz=utc).astimezone(pacific) for line in f if line.strip()
         ]
     return datetimes
 
 
-def log_video_data(vid_path):
-    real_timestamps = get_timestamps(vid_path)
+def log_video_data(vid_path: Path) -> None:
+    real_timestamps: list[datetime] = get_timestamps(vid_path)
 
     print(f"Adding video: {vid_path}")
-    cam_name = vid_path.stem
-    vid_asset = rr.AssetVideo(path=vid_path)
+    cam_name: str = vid_path.stem
+    vid_asset: rr.AssetVideo = rr.AssetVideo(path=vid_path)
     rr.log(cam_name, vid_asset, static=True)
 
-    vid_timestamps_ns = vid_asset.read_frame_timestamps_nanos()
+    vid_timestamps_ns: object = vid_asset.read_frame_timestamps_nanos()
 
     rr.send_columns(
         cam_name,
@@ -88,13 +90,13 @@ def log_video_data(vid_path):
 
 def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
     # Data from log file
-    data_lines = []
+    data_lines: list[dict[str, object]] = []
     with open(log_path, "r") as f:
         for line in f:
             data_lines.append(json.loads(line))
 
     for data in data_lines:
-        time = data.pop("t_us") / 1e6
+        time: float = data.pop("t_us") / 1e6
         rr.set_time("time", timestamp=time)
 
         for key, value in data.items():
@@ -135,10 +137,10 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
 
 
 try:
-    run_id = sys.argv[1].strip()
+    run_id: str = sys.argv[1].strip()
 except IndexError:
     print("usage: python make_rerun.py <UUID>")
-    exit(1)
+    sys.exit(1)
 
 if __name__ == "__main__":
     make_rerun(run_id, "kbot")
