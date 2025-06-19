@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import math
 
 # --------------------------------------------------------------------- #
@@ -16,12 +17,16 @@ import math
 from pathlib import Path
 from typing import Dict, Sequence
 
+import colorlogging
 import numpy as np
 import rerun as rr
 import trimesh
 import urdfpy  # v0.0.22
 
 from telemetry.utils import download_robot_assets
+
+# Set up logger for this module
+logger = logging.getLogger(__name__)
 
 
 def deg(rad: float) -> float:
@@ -30,7 +35,7 @@ def deg(rad: float) -> float:
 
 
 def dump_joint_origins(urdf: urdfpy.URDF) -> None:
-    print("\n=== URDF joint frames ==========================================")
+    logger.info("\n=== URDF joint frames ==========================================")
     for j in urdf.joints:
         # origin is 4×4 T_child_parent  (joint → parent-link frame)
         transform_matrix: object = np.asarray(j.origin) if j.origin is not None else np.eye(4)
@@ -44,8 +49,8 @@ def dump_joint_origins(urdf: urdfpy.URDF) -> None:
         )
         if j.joint_type in {"revolute", "prismatic"}:
             info += f"   axis = {axis}"
-        print(info)
-    print("=================================================================\n")
+        logger.info(info)
+    logger.info("=================================================================\n")
 
 
 def axis_in_parent(joint: urdfpy.Joint) -> object:
@@ -165,7 +170,7 @@ async def animate_one_joint(robot_cls: str, joint_name: str) -> None:
     entity_path: str = link_entity_path(urdf, link.name, urdf_file)  # <-- NEW: use correct path
     axis_world: Sequence[float] = tree.joint_axis_world(joint)
 
-    print(f"Animating {entity_path}\n   axis_world = {axis_world}")
+    logger.info("Animating %s\n   axis_world = %s", entity_path, axis_world)
 
     # Fixed transform from the parent-link frame to the child-link frame
     # when the joint angle is ZERO (i.e. the <origin> pose in the URDF):
@@ -202,7 +207,7 @@ async def animate_one_joint(robot_cls: str, joint_name: str) -> None:
 
         await asyncio.sleep(0.02)
 
-    print("✅  Finished – close the viewer to exit.")
+    logger.info("✅  Finished – close the viewer to exit.")
     await asyncio.Event().wait()
 
 
@@ -219,4 +224,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    colorlogging.configure()
     main()

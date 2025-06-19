@@ -2,14 +2,19 @@
 """Data collection utilities for telemetry package."""
 
 import argparse
+import logging
 import os
 import signal
 import subprocess
 import sys
 from pathlib import Path
 
+import colorlogging
 from puid import Chars, Puid
 from pytz import timezone
+
+# Set up logger for this module
+logger = logging.getLogger(__name__)
 
 pacific = timezone("America/Los_Angeles")
 KBOT_LOG_PATH = Path("/home/syndicate/kbot-logs")  # on deploymentlaptop
@@ -64,17 +69,17 @@ def main() -> None:
     try:
         proc.wait()
     except KeyboardInterrupt:
-        print("Sending extra ctrl-c to process")
+        logger.info("Sending extra ctrl-c to process")
         proc.send_signal(signal.SIGINT)
 
         try:
             proc.wait(timeout=5)
         except KeyboardInterrupt:
-            print("Caught another ctrl-c. Killing process")
+            logger.warning("Caught another ctrl-c. Killing process")
             proc.kill()
             proc.wait()
         except subprocess.TimeoutExpired:
-            print("Subprocess did not exit, killing it...")
+            logger.warning("Subprocess did not exit, killing it...")
             proc.kill()
             proc.wait()
 
@@ -88,15 +93,15 @@ def start_video() -> list[str] | None:
     proc: subprocess.CompletedProcess[str] = subprocess.run(
         ["ssh", f"{user}@{host}", f"start_video {run_id}"], capture_output=True, text=True, check=False
     )
-    print(f"Process finished with exit code {proc.returncode}")
+    logger.info("Process finished with exit code %d", proc.returncode)
     if proc.returncode == 0:
         pids: list[str] = proc.stdout.strip().splitlines()
-        print(f"Recording started. Ffmpeg pids: {pids}")
+        logger.info("Recording started. Ffmpeg pids: %s", pids)
         return pids
     else:
-        print("Failed to start recording")
-        print(proc.stdout)
-        print(proc.stderr)
+        logger.error("Failed to start recording")
+        logger.error("stdout: %s", proc.stdout)
+        logger.error("stderr: %s", proc.stderr)
         sys.exit(1)
 
 
@@ -113,13 +118,13 @@ def make_rerun() -> None:
             ["scp", str(local_log), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/kinfer_log.ndjson"], check=False
         )
     else:
-        print(f"Kinfer log file {local_log} not found.")
+        logger.warning("Kinfer log file %s not found.", local_log)
 
     # Setup file for logging progress of these scripts
     Path("/tmp/kbot-progress").unlink(missing_ok=True)
     logfile: object = open("/tmp/kbot-progress", "a")
 
-    print("Generating rerun log.")
+    logger.info("Generating rerun log.")
     cmds: str = f"""
     rm /tmp/kbot-progress 2>/dev/null # delete progress file if it exists
     source ~/.bashrc && conda activate rerun
@@ -134,8 +139,9 @@ def make_rerun() -> None:
         start_new_session=True,  # safer alternative to preexec_fn=os.setsid
     )
 
-    print(f"Proccessing continuing on {host}. `tail -f /tmp/kbot-progress` to see output.")
+    logger.info("Processing continuing on %s. `tail -f /tmp/kbot-progress` to see output.", host)
 
 
 if __name__ == "__main__":
+    colorlogging.configure()
     main()

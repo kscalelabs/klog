@@ -11,7 +11,7 @@ from kscale import K
 from kscale.web.gen.api import RobotURDFMetadataOutput
 from kscale.web.utils import get_robots_dir, should_refresh_file
 
-_LOG = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # -----------------------------------------------------------------------------#
 # Local config helpers                                                         #

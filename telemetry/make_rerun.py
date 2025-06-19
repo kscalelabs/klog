@@ -1,6 +1,7 @@
 """Rerun log generation utilities for telemetry data."""
 
 import json
+import logging
 import subprocess
 import sys
 import time
@@ -8,10 +9,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Sequence
 
+import colorlogging
 import rerun as rr
 from pytz import timezone, utc
 
 from telemetry.utils import load_joint_names
+
+# Set up logger for this module
+logger = logging.getLogger(__name__)
 
 pacific = timezone("America/Los_Angeles")
 
@@ -19,31 +24,31 @@ KBOT_LOG_PATH: str = "/home/syndicate/kbot-logs"
 
 
 def make_rerun(run_id: str, robot: str) -> None:
-    print(f"Creating rerun file for run: {run_id}")
+    logger.info("Creating rerun file for run: %s", run_id)
     data_dir: Path = Path(KBOT_LOG_PATH)
 
     run_dir: Path = data_dir / run_id
 
     if not run_dir.is_dir():
-        print(f"ERROR: could not find run {run_id} in {data_dir}")
+        logger.error("ERROR: could not find run %s in %s", run_id, data_dir)
         sys.exit(2)
 
-    print(f"Target directory for this run: {run_dir}")
+    logger.info("Target directory for this run: %s", run_dir)
     log_path: Path = run_dir / "kinfer_log.ndjson"
 
     if not log_path.is_file():
-        print("No log file found!")
+        logger.error("No log file found!")
         sys.exit(3)
 
     rrd_path: Path = run_dir / "run.rrd"
 
     ## Rerun things
-    print(f"Initializing rerun. Will save file to {rrd_path}.")
+    logger.info("Initializing rerun. Will save file to %s.", rrd_path)
     rr.init("kbot-garage")
     rr.save(rrd_path)
 
     # Log data from kinfer log file
-    print("Logging data into rerun")
+    logger.info("Logging data into rerun")
     log_file_data(log_path, load_joint_names(robot))
 
     # TODO do this properly lol
@@ -56,10 +61,10 @@ def make_rerun(run_id: str, robot: str) -> None:
         log_video_data(vid_path)
 
     # Compact file
-    print("Compacting rerun file.")
+    logger.info("Compacting rerun file.")
     subprocess.run(["rerun", "rrd", "compact", "--output", rrd_path, rrd_path], check=False)
 
-    print("Finished compacting. Rerun file is ready.")
+    logger.info("Finished compacting. Rerun file is ready.")
 
 
 def get_timestamps(vid_path: Path) -> list[datetime]:
@@ -74,7 +79,7 @@ def get_timestamps(vid_path: Path) -> list[datetime]:
 def log_video_data(vid_path: Path) -> None:
     real_timestamps: list[datetime] = get_timestamps(vid_path)
 
-    print(f"Adding video: {vid_path}")
+    logger.info("Adding video: %s", vid_path)
     cam_name: str = vid_path.stem
     vid_asset: rr.AssetVideo = rr.AssetVideo(path=vid_path)
     rr.log(cam_name, vid_asset, static=True)
@@ -100,7 +105,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
         rr.set_time("time", timestamp=time)
 
         for key, value in data.items():
-            print(f"Logging {key}: {value}")
+            logger.debug("Logging %s: %s", key, value)
 
             if value is None:
                 continue
@@ -139,8 +144,9 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
 try:
     run_id: str = sys.argv[1].strip()
 except IndexError:
-    print("usage: python make_rerun.py <UUID>")
+    logger.error("usage: python make_rerun.py <UUID>")
     sys.exit(1)
 
 if __name__ == "__main__":
+    colorlogging.configure()
     make_rerun(run_id, "kbot")
