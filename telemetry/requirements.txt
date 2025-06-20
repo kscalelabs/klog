@@ -2,7 +2,7 @@
 
 rerun-sdk
 urdfpy
-puid
+puid-py
 colorlogging
 kscale
 numpy
