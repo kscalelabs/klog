@@ -131,7 +131,10 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
     data_lines: list[dict[str, Any]] = []
     with open(log_path, "r") as f:
         for line in f:
-            data_lines.append(json.loads(line))
+            try:
+                data_lines.append(json.loads(line))
+            except json.decoder.JSONDecodeError:
+                logger.warn("Failed to parse json line: %s", line)
 
     for data in data_lines:
         time_us: Any = data.pop("t_us")
