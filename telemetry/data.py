@@ -113,6 +113,18 @@ def main() -> None:
         make_rerun(args.candump)
 
 
+def delete_last_line(file: Path) -> None:
+    with open(file, "r+", encoding="utf-8") as f:
+        f.seek(0, os.SEEK_END)
+        pos = f.tell() - 1
+        while pos > 0 and f.read(1) != "\n":
+            pos -= 1
+            f.seek(pos, os.SEEK_SET)
+        if pos > 0:
+            f.seek(pos, os.SEEK_SET)
+            f.truncate()
+
+
 def start_video() -> list[str] | None:
     proc: subprocess.CompletedProcess[str] = subprocess.run(
         ["ssh", f"{user}@{host}", f"start_video {run_id}"], capture_output=True, text=True, check=False
@@ -133,7 +145,16 @@ def stop_video() -> None:
 
 
 def make_rerun(candump: bool = False) -> None:
-    local_log: Path = KINFER_LOG_PATH / (run_id + ".ndjson")
+    local_log = Path("events.log").resolve()
+    delete_last_line(local_log)
+
+    if local_log.is_file():
+        # Send log file
+        subprocess.run(
+            ["scp", str(local_log), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/kinfer_log.ndjson"], check=False
+        )
+    else:
+        print(f"Kinfer log file {local_log} not found.")
 
     if local_log.is_file():
         # Send log file
