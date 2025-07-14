@@ -46,8 +46,6 @@ def main() -> None:
     # "short")
     # parser.add_argument("--notes", help="Notes on the run. Can be long and/or "
     # "multiline")
-    # parser.add_argument("--no-camera", action="store_true", help="Do not "
-    #                     "start the camera recording.")
 
     parser.add_argument(
         "--process",
@@ -62,11 +60,14 @@ def main() -> None:
 
     parser.add_argument("--candump", "-c", action="store_true", help="Log a candump for this run")
 
+    parser.add_argument("--no-camera", action="store_true", help="Do not start the camera recording.")
+
     parser.add_argument("cmd", nargs=argparse.REMAINDER)
 
     args = parser.parse_args()
 
-    start_video()
+    if not args.no_camera:
+        start_video()
 
     # Passthrough user commmand, with environment set up and nice error handling
     env: dict[str, str] = os.environ.copy()
@@ -105,7 +106,8 @@ def main() -> None:
         candump_proc.terminate()
         logger.debug("Stopped candump process")
 
-    stop_video()
+    if not args.no_camera:
+        stop_video()
 
     if args.process:
         make_rerun(args.candump)

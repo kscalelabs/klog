@@ -54,6 +54,12 @@ def make_rerun(run_id: str, robot: str) -> None:
     logger.info("Logging data into rerun")
     log_file_data(log_path, load_joint_names(robot))
 
+    # Log candump data
+    candump_path: Path = run_dir / "candump.log"
+    if candump_path.is_file():
+        logger.info("Logging candump data")
+        log_candump(candump_path)
+
     # TODO do this properly lol
     while list(run_dir.glob("*.mkv")):
         time.sleep(0.1)
