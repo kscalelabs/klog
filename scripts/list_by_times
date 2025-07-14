@@ -1,0 +1,1 @@
+rg -g timestamp -e . ~/kbot-logs | cat | sed 's/\/home\/syndicate\/kbot-logs\///'

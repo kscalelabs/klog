@@ -109,7 +109,8 @@ def log_candump(candump_path: Path) -> None:
 
     with open(candump_path, "r") as f:
         for line in f:
-            if not line.strip():
+            line = line.strip()
+            if not line:
                 continue  # skip empty lines
             match = timestamp_regex.match(line)
             if match:
@@ -120,7 +121,7 @@ def log_candump(candump_path: Path) -> None:
 
             timestamp = float(timestamp_str)
 
-            rr.set_time_seconds("log_time", timestamp)
+            rr.set_time_seconds("time", timestamp)
 
             rr.log("can/log", rr.TextLog(line, level="INFO"))
 
