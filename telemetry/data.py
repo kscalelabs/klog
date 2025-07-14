@@ -40,10 +40,15 @@ run_id: str = id_gen.generate()
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    # parser.add_argument("--name", "-n", help="Name for the run. Should be
-    # short")
-    # parser.add_argument("--notes", help="Notes on the run. Can be long and/or
-    # multiline")
+
+    # TODO args
+    # parser.add_argument("--name", "-n", help="Name for the run. Should be "
+    # "short")
+    # parser.add_argument("--notes", help="Notes on the run. Can be long and/or "
+    # "multiline")
+    # parser.add_argument("--no-camera", action="store_true", help="Do not "
+    #                     "start the camera recording.")
+
     parser.add_argument(
         "--process",
         action="store_true",
@@ -54,6 +59,9 @@ def main() -> None:
             "transferred later."
         ),
     )
+
+    parser.add_argument("--candump", "-c", action="store_true", help="Log a candump for this run")
+
     parser.add_argument("cmd", nargs=argparse.REMAINDER)
 
     args = parser.parse_args()
@@ -65,12 +73,19 @@ def main() -> None:
     env["KINFER_LOG_PATH"] = str(KINFER_LOG_PATH)
     env["KINFER_LOG_UUID"] = run_id
 
+    if args.candump:
+        candump_proc: subprocess.Popen[str] = subprocess.Popen(
+            f"candump -x -a -t a -H -D > {run_id}.candump", text=True, shell=True
+        )
+
+        logger.debug("Started candump process with pid %d", candump_proc.pid)
+
     proc: subprocess.Popen[str] = subprocess.Popen(" ".join(args.cmd), env=env, shell=True, text=True)
 
     try:
         proc.wait()
     except KeyboardInterrupt:
-        logger.info("Sending extra ctrl-c to process")
+        logger.info("Sending ctrl-c to process")
         proc.send_signal(signal.SIGINT)
 
         try:
@@ -84,10 +99,16 @@ def main() -> None:
             proc.kill()
             proc.wait()
 
+    logger.info("Process finished. Continuing with processing.")
+
+    if args.candump:
+        candump_proc.terminate()
+        logger.debug("Stopped candump process")
+
     stop_video()
 
     if args.process:
-        make_rerun()
+        make_rerun(args.candump)
 
 
 def start_video() -> list[str] | None:
@@ -109,7 +130,7 @@ def stop_video() -> None:
     subprocess.run(["ssh", f"{user}@{host}", "stop_video"], check=False)
 
 
-def make_rerun() -> None:
+def make_rerun(candump: bool = False) -> None:
     local_log: Path = KINFER_LOG_PATH / (run_id + ".ndjson")
 
     if local_log.is_file():
@@ -119,6 +140,16 @@ def make_rerun() -> None:
         )
     else:
         logger.warning("Kinfer log file %s not found.", local_log)
+
+    # Send candump file
+    if candump:
+        candump_file: Path = Path(f"{run_id}.candump")
+        if candump_file.is_file():
+            subprocess.run(
+                ["scp", str(candump_file), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/candump.log"], check=False
+            )
+        else:
+            logger.warning("Candump file doesn't exist!")
 
     # Setup file for logging progress of these scripts
     Path("/tmp/kbot-progress").unlink(missing_ok=True)

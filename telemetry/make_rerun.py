@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import subprocess
 import sys
 import time
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 pacific = timezone("America/Los_Angeles")
 
 KBOT_LOG_PATH: str = "/home/syndicate/kbot-logs"
+
 
 def make_rerun(run_id: str, robot: str) -> None:
     logger.info("Creating rerun file for run: %s", run_id)
@@ -94,6 +96,29 @@ def log_video_data(vid_path: Path) -> None:
     )
 
 
+def log_candump(candump_path: Path) -> None:
+    logger.debug("Logging CAN dump data from %s", candump_path)
+
+    timestamp_regex = re.compile(r"\((\d+\.\d+)\)")
+
+    with open(candump_path, "r") as f:
+        for line in f:
+            if not line.strip():
+                continue  # skip empty lines
+            match = timestamp_regex.match(line)
+            if match:
+                timestamp_str = match.group(1)
+            else:
+                logger.warning("Could not parse timestamp from line: %s", line.strip())
+                continue
+
+            timestamp = float(timestamp_str)
+
+            rr.set_time_seconds("log_time", timestamp)
+
+            rr.log("can/log", rr.TextLog(line, level="INFO"))
+
+
 def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
     # Data from log file
     data_lines: list[dict[str, Any]] = []
@@ -118,7 +143,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
                     if i < len(joint_names):
                         rr.log(f"joint/vels/{joint_names[i]}", rr.Scalars([float(val)]))
                     else:
-                        logger.warning(f"Index {i} out of range for joint_names. Skipping logging for {key}.")
+                        logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
             elif key == "joint_vels":
                 for i, val in enumerate(value):
                     rr.log(f"joint/vels/{joint_names[i]}", rr.Scalars([float(val)]))
