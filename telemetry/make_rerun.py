@@ -24,7 +24,6 @@ pacific = timezone("America/Los_Angeles")
 
 KBOT_LOG_PATH: str = "/home/syndicate/kbot-logs"
 
-
 def make_rerun(run_id: str, robot: str) -> None:
     logger.info("Creating rerun file for run: %s", run_id)
     data_dir: Path = Path(KBOT_LOG_PATH)

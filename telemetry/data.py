@@ -1,5 +1,5 @@
-#!/home/dpsh/miniconda/bin/python
-"""Data collection utilities for telemetry package."""
+#!/usr/bin/env python
+"""Data collection wrapper for policy deployment."""
 
 import argparse
 import logging
@@ -94,13 +94,12 @@ def start_video() -> list[str] | None:
     proc: subprocess.CompletedProcess[str] = subprocess.run(
         ["ssh", f"{user}@{host}", f"start_video {run_id}"], capture_output=True, text=True, check=False
     )
-    logger.info("Process finished with exit code %d", proc.returncode)
     if proc.returncode == 0:
         pids: list[str] = proc.stdout.strip().splitlines()
         logger.info("Recording started. Ffmpeg pids: %s", pids)
         return pids
     else:
-        logger.error("Failed to start recording")
+        logger.error("Failed to start recording. Command finished with exit code %d", proc.returncode)
         logger.error("stdout: %s", proc.stdout)
         logger.error("stderr: %s", proc.stderr)
         sys.exit(1)

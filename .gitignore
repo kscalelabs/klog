@@ -10,6 +10,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .dmypy.json
+.venv
 
 # Databases
 *.db
@@ -19,6 +20,7 @@ build/
 dist/
 *.so
 out*/
+shell.nix
 
 # Telemetry
 ssh-deploy
