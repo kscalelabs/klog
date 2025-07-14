@@ -81,7 +81,11 @@ def main() -> None:
 
         logger.debug("Started candump process with pid %d", candump_proc.pid)
 
-    proc: subprocess.Popen[str] = subprocess.Popen(" ".join(args.cmd), env=env, shell=True, text=True)
+    cmd_string = " ".join(args.cmd)
+
+    logger.debug("Running command: %s", cmd_string)
+
+    proc: subprocess.Popen[str] = subprocess.Popen(cmd_string, env=env, shell=True, text=True)
 
     try:
         proc.wait()
@@ -101,6 +105,11 @@ def main() -> None:
             proc.wait()
 
     logger.info("Process finished. Continuing with processing.")
+
+    command_file: Path = Path("command")
+    command_file.write_text(cmd_string, encoding="utf-8")
+    subprocess.run(["scp", str(command_file), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/command"], check=False)
+    command_file.unlink()
 
     if args.candump:
         candump_proc.terminate()
