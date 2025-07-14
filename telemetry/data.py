@@ -168,14 +168,6 @@ def make_rerun(candump: bool = False) -> None:
     else:
         print(f"Kinfer log file {local_log} not found.")
 
-    if local_log.is_file():
-        # Send log file
-        subprocess.run(
-            ["scp", str(local_log), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/kinfer_log.ndjson"], check=False
-        )
-    else:
-        logger.warning("Kinfer log file %s not found.", local_log)
-
     # Send candump file
     if candump:
         candump_file: Path = Path(f"{run_id}.candump")
