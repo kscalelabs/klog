@@ -16,6 +16,7 @@ from pytz import timezone
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
 
 pacific = timezone("America/Los_Angeles")
 KBOT_LOG_PATH = Path("/home/syndicate/kbot-logs")  # on deploymentlaptop
@@ -75,8 +76,10 @@ def main() -> None:
     env["KINFER_LOG_UUID"] = run_id
 
     if args.candump:
+        candump_cmd = f"candump -x -a -t a -H -D any > {run_id}.candump"
+        logger.debug("%s", candump_cmd)
         candump_proc: subprocess.Popen[str] = subprocess.Popen(
-            f"candump -x -a -t a -H -D > {run_id}.candump", text=True, shell=True
+            candump_cmd, text=True, shell=True
         )
 
         logger.debug("Started candump process with pid %d", candump_proc.pid)
