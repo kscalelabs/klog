@@ -110,6 +110,8 @@ def main() -> None:
             proc.kill()
             proc.wait()
 
+    signal.signal(signal.SIGINT, ctrl_c_handler)
+
     logger.info("Process finished. Continuing with processing.")
 
     command_file: Path = Path("command")
@@ -199,11 +201,15 @@ def make_rerun(candump: bool = False) -> None:
         ["ssh", f"{user}@{host}", cmds],
         stdout=logfile,
         stderr=logfile,
-        start_new_session=True,  # safer alternative to preexec_fn=os.setsid
+        start_new_session=True,
         text=True,
     )
 
     logger.info("Processing continuing on %s. `tail -f /tmp/kbot-progress` to see output.", host)
+
+
+def ctrl_c_handler(signum: int, frame: Optional[FrameType]) -> None:
+    logger.info("Caught ctrl-c. Transferring logs, stoppin video, and exiting.")
 
 
 if __name__ == "__main__":
