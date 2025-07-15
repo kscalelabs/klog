@@ -175,6 +175,7 @@ def make_rerun(candump: bool = False) -> None:
             subprocess.run(
                 ["scp", str(candump_file), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/candump.log"], check=False
             )
+            candump_file.unlink()
         else:
             logger.warning("Candump file doesn't exist!")
 
