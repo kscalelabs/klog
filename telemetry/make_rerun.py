@@ -151,7 +151,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
             if key == "joint_angles":
                 for i, val in enumerate(value):
                     if i < len(joint_names):
-                        rr.log(f"joint/vels/{joint_names[i]}", rr.Scalars([float(val)]))
+                        rr.log(f"joint/angles/{joint_names[i]}", rr.Scalars([float(val)]))
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
             elif key == "joint_vels":
