@@ -8,7 +8,8 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
-from typing import TextIO
+from types import FrameType
+from typing import Optional, TextIO
 
 import colorlogging
 from puid import Chars, Puid
@@ -78,9 +79,7 @@ def main() -> None:
     if args.candump:
         candump_cmd = f"candump -x -a -t a -H -D any > {run_id}.candump"
         logger.debug("%s", candump_cmd)
-        candump_proc: subprocess.Popen[str] = subprocess.Popen(
-            candump_cmd, text=True, shell=True
-        )
+        candump_proc: subprocess.Popen[str] = subprocess.Popen(candump_cmd, text=True, shell=True)
 
         logger.debug("Started candump process with pid %d", candump_proc.pid)
 
@@ -88,7 +87,11 @@ def main() -> None:
 
     logger.debug("Running command: %s", cmd_string)
 
-    proc: subprocess.Popen[str] = subprocess.Popen(cmd_string, env=env, shell=True, text=True)
+    output_log_path = Path(KINFER_LOG_PATH) / f"{run_id}_output.log"
+    with open(output_log_path, "w") as output_file:
+        proc: subprocess.Popen[str] = subprocess.Popen(
+            cmd_string, env=env, shell=True, text=True, stdout=output_file, stderr=output_file
+        )
 
     try:
         proc.wait()
@@ -165,6 +168,7 @@ def make_rerun(candump: bool = False) -> None:
         subprocess.run(
             ["scp", str(local_log), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/kinfer_log.ndjson"], check=False
         )
+        local_log.rename(KINFER_LOG_PATH / f"{run_id}.ndjson")
     else:
         print(f"Kinfer log file {local_log} not found.")
 
@@ -175,7 +179,7 @@ def make_rerun(candump: bool = False) -> None:
             subprocess.run(
                 ["scp", str(candump_file), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/candump.log"], check=False
             )
-            candump_file.unlink()
+            candump_file.move(KINFER_LOG_PATH / f"{run_id}.candump")
         else:
             logger.warning("Candump file doesn't exist!")
 
