@@ -145,12 +145,11 @@ def log_output(output_path: Path) -> None:
 
     with open(output_path, "r") as f:
         for line in f:
-            line = line.strip()
+            line = strip_color_codes(line.strip())
             if not line:
                 continue  # skip empty lines
 
-            logger.info("parsing: %s", line.split(" ", 1)[0])
-            timestamp_str = strip_color_codes(line.split(" ", 1)[0])
+            timestamp_str = line.split(" ", 1)[0]
 
             try:
                 dt = datetime.fromisoformat(timestamp_str)
