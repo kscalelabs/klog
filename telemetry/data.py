@@ -4,9 +4,11 @@
 import argparse
 import logging
 import os
+import shutil
 import signal
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from types import FrameType
 from typing import Optional, TextIO
@@ -87,19 +89,17 @@ def main() -> None:
 
     logger.debug("Running command: %s", cmd_string)
 
+    output_log_path = Path(KINFER_LOG_PATH) / f"{run_id}_output.log"
+
     try:
-        output_log_path = Path(KINFER_LOG_PATH) / f"{run_id}_output.log"
         with open(output_log_path, "w") as output_file:
             proc: subprocess.Popen[str] = subprocess.Popen(
-                cmd_string, env=env, shell=True, text=True, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, bufsize=1
+                cmd_string, env=env, shell=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1
             )
 
             for line in proc.stdout:
                 print(line, end="")
                 output_file.write(line)
-
-
 
         proc.wait()
 
@@ -124,18 +124,97 @@ def main() -> None:
 
     command_file: Path = Path("command")
     command_file.write_text(cmd_string, encoding="utf-8")
-    subprocess.run(["scp", str(command_file), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/command"], check=False)
-    command_file.unlink()
+    upload_file(command_file, "command")
+    save_file(command_file, "command")
+
+    upload_file(output_log_path, "output.log")
+    save_file(output_log_path, "output.log")
 
     if args.candump:
         candump_proc.terminate()
         logger.debug("Stopped candump process")
+        upload_file(Path(f"{run_id}.candump"), "candump.log")
+        save_file(Path(f"{run_id}.candump"), "candump.log")
 
     if not args.no_camera:
         stop_video()
 
     if args.process:
         make_rerun(args.candump)
+
+
+def upload_file(file: Path, name: str = None) -> bool:
+    if file.is_file():
+        logger.debug("Uploading file %s to %s@%s", file, user, host)
+
+        proc = subprocess.run(
+            ["scp", str(file), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/{name}"],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        if proc.returncode != 0:
+            logger.error("Failed to upload file %s:\n%s", file, proc.stdout)
+            return False
+
+    else:
+        logger.error("File %s not found.", file)
+        return False
+
+
+def save_file(file: Path, name: str = None) -> bool:
+    if file.is_file():
+        logger.debug("Saving file %s to %s", file, KINFER_LOG_PATH)
+
+        run_dir = Path(KINFER_LOG_PATH) / run_id
+
+        while free_space() < 10:
+            logger.warning("Not enough free space on disk: %d GB.", free_space())
+            delete_oldest()
+
+        while logdir_size() > 10:
+            logger.warning("Log directory size too large: %d GB.", logdir_size())
+            delete_oldest()
+
+        logger.debug("Moving file %s to %s/%s", file, run_dir, name)
+
+        run_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            file.rename(run_dir / file.name)
+            return True
+        except Exception as e:
+            logger.error("Failed to move file %s: %s", file, e)
+            return False
+
+    else:
+        logger.error("File %s not found.", file)
+        return False
+
+
+def get_size(root_directory: Path) -> float:
+    size = sum(f.stat().st_size for f in root_directory.glob("**/*") if f.is_file())
+    return size / (8**10)
+
+
+def free_space() -> float:
+    free_space = shutil.disk_usage("/").free / (8**10)  # Get free space in GB
+    logger.debug("Free space on disk: %d GB", free_space)
+    return free_space
+
+
+def logdir_size() -> float:
+    logdir_size = get_size(KINFER_LOG_PATH)
+    logger.debug("Size of log dir: %s", logdir_size)
+    return logdir_size
+
+
+def delete_oldest() -> None:
+    # delete the oldest run directory in KINFER_LOG_PATH
+    run_dirs = sorted(KINFER_LOG_PATH.glob("*/"), key=lambda d: d.stat().st_mtime)
+    logger.warning("Deleting oldest run directory in %s: %s", KINFER_LOG_PATH, run_dirs[0])
+    input("enter to confirm")
+    shutil.rmtree(run_dirs[0], ignore_errors=True)
 
 
 def delete_last_line(file: Path) -> None:
@@ -156,10 +235,10 @@ def start_video() -> list[str] | None:
     )
     if proc.returncode == 0:
         pids: list[str] = proc.stdout.strip().splitlines()
-        logger.info("Recording started. Ffmpeg pids: %s", pids)
+        logger.info("Recording started at time %s with pids: %s", pacific.localize(datetime.now()), pids)
         return pids
     else:
-        logger.error("Failed to start recording. Command finished with exit code %d", proc.returncode)
+        logger.error("Failed to start recording.")
         logger.error("stdout: %s", proc.stdout)
         logger.error("stderr: %s", proc.stderr)
         sys.exit(1)
@@ -167,31 +246,15 @@ def start_video() -> list[str] | None:
 
 def stop_video() -> None:
     subprocess.run(["ssh", f"{user}@{host}", "stop_video"], check=False)
+    logger.info("Stopped video recording.")
 
 
 def make_rerun(candump: bool = False) -> None:
     local_log = Path("events.log").resolve()
     delete_last_line(local_log)
 
-    if local_log.is_file():
-        # Send log file
-        subprocess.run(
-            ["scp", str(local_log), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/kinfer_log.ndjson"], check=False
-        )
-        local_log.rename(KINFER_LOG_PATH / f"{run_id}.ndjson")
-    else:
-        print(f"Kinfer log file {local_log} not found.")
-
-    # Send candump file
-    if candump:
-        candump_file: Path = Path(f"{run_id}.candump")
-        if candump_file.is_file():
-            subprocess.run(
-                ["scp", str(candump_file), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/candump.log"], check=False
-            )
-            candump_file.rename(KINFER_LOG_PATH / f"{run_id}.candump")
-        else:
-            logger.warning("Candump file doesn't exist!")
+    upload_file(local_log, "kinfer_log.ndjson")
+    save_file(local_log, "kinfer_log.ndjson")
 
     # Setup file for logging progress of these scripts
     Path("/tmp/kbot-progress").unlink(missing_ok=True)
@@ -203,7 +266,7 @@ def make_rerun(candump: bool = False) -> None:
     source ~/.bashrc && conda activate rerun
 
     # Moderate amount of weirdness to make the progress logging work
-    nohup python -u /home/{user}/kbot-logs/make_rerun.py {run_id} 2>&1 | tee /tmp/kbot-progress &
+    nohup script -qfc 'python -u /home/{user}/kbot-logs/make_rerun.py {run_id}' /tmp/kbot-progress &
     """
     subprocess.Popen(
         ["ssh", f"{user}@{host}", cmds],
@@ -217,9 +280,12 @@ def make_rerun(candump: bool = False) -> None:
 
 
 def ctrl_c_handler(signum: int, frame: Optional[FrameType]) -> None:
-    logger.info("Caught ctrl-c. Transferring logs, stoppin video, and exiting.")
+    logger.info("Caught ctrl-c. Exiting.")
+    sys.exit(0)
 
 
 if __name__ == "__main__":
     colorlogging.configure()
+    print("IM ALIVE")
+    logger.info("Starting kbot data collection script.")
     main()

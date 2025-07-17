@@ -20,6 +20,7 @@ from telemetry.utils import load_joint_names
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
 
 pacific = timezone("America/Los_Angeles")
 
@@ -33,26 +34,34 @@ def make_rerun(run_id: str, robot: str) -> None:
     run_dir: Path = data_dir / run_id
 
     if not run_dir.is_dir():
-        logger.error("ERROR: could not find run %s in %s", run_id, data_dir)
+        logger.error("Could not find run %s in %s", run_id, data_dir)
         sys.exit(2)
 
-    logger.info("Target directory for this run: %s", run_dir)
+    logger.debug("Target directory for this run: %s", run_dir)
     log_path: Path = run_dir / "kinfer_log.ndjson"
 
-    if not log_path.is_file():
+    if log_path.is_file():
+        logger.debug("Log file found: %s", log_path)
+
+    else:
         logger.error("No log file found!")
         sys.exit(3)
 
     rrd_path: Path = run_dir / "run.rrd"
 
     ## Rerun things
-    logger.info("Initializing rerun. Will save file to %s.", rrd_path)
+    logger.debug("Initializing rerun. Will save file to %s.", rrd_path)
     rr.init("kbot-garage")
     rr.save(rrd_path)
 
     # Log data from kinfer log file
-    logger.info("Logging data into rerun")
+    logger.debug("Logging data into rerun")
     log_file_data(log_path, load_joint_names(robot))
+
+    log_path: Path = run_dir / "output.log"
+    if log_path.is_file():
+        logger.info("Logging terminal output")
+        log_output(log_path)
 
     # Log candump data
     candump_path: Path = run_dir / "candump.log"
@@ -103,7 +112,7 @@ def log_video_data(vid_path: Path) -> None:
 
 
 def log_candump(candump_path: Path) -> None:
-    logger.debug("Logging CAN dump data from %s", candump_path)
+    logger.info("Logging CAN dump data from %s", candump_path)
 
     timestamp_regex = re.compile(r"\((\d+\.\d+)\)")
 
@@ -121,9 +130,38 @@ def log_candump(candump_path: Path) -> None:
 
             timestamp = float(timestamp_str)
 
-            rr.set_time_seconds("time", timestamp)
+            rr.set_time("can_time", timestamp=timestamp)
 
             rr.log("can/log", rr.TextLog(line, level="INFO"))
+
+
+def strip_color_codes(text: str) -> str:
+    ansi_escape_pattern = re.compile(r"\x1b\[[0-9;]*m")
+    return ansi_escape_pattern.sub("", text)
+
+
+def log_output(output_path: Path) -> None:
+    logger.info("Logging terminal output from %s", output_path)
+
+    with open(output_path, "r") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue  # skip empty lines
+
+            logger.info("parsing: %s", line.split(" ", 1)[0])
+            timestamp_str = strip_color_codes(line.split(" ", 1)[0])
+
+            try:
+                dt = datetime.fromisoformat(timestamp_str)
+
+            except Exception as e:
+                logger.warning("Could not parse timestamp from string: %s: %s", timestamp_str, e)
+                continue
+
+            rr.set_time("time", timestamp=dt.timestamp())
+
+            rr.log("firmware/log", rr.TextLog(line, level="INFO"))
 
 
 def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
@@ -134,7 +172,11 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
             try:
                 data_lines.append(json.loads(line))
             except json.decoder.JSONDecodeError:
-                logger.warn("Failed to parse json line: %s", line)
+                logger.warning("Failed to parse json line: %s", line)
+
+    line_count = 0
+
+    logger.debug("Attempting to log %d lines from %s", len(data_lines), log_path)
 
     for data in data_lines:
         time_us: Any = data.pop("t_us")
@@ -142,7 +184,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
         rr.set_time("time", timestamp=time)
 
         for key, value in data.items():
-            logger.debug("Logging %s: %s", key, value)
+            # logger.debug("Logging %s: %s", key, value)
 
             if value is None:
                 continue
@@ -156,15 +198,19 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
             elif key == "joint_vels":
                 for i, val in enumerate(value):
-                    rr.log(f"joint/vels/{joint_names[i]}", rr.Scalars([float(val)]))
+                    if i < len(joint_names):
+                        rr.log(f"joint/vels/{joint_names[i]}", rr.Scalars([float(val)]))
+                    else:
+                        logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
             # Control
             elif key == "command":
                 for i, val in enumerate(value):
-                    rr.log(f"control/command/{joint_names[i]}", rr.Scalars([float(val)]))
+                    rr.log(f"command/{i}", rr.Scalars([float(val)]))
+
             elif key == "output":
                 for i, val in enumerate(value):
-                    rr.log(f"control/output/{joint_names[i]}", rr.Scalars([float(val)]))
+                    rr.log(f"policy_output/{joint_names[i]}", rr.Scalars([float(val)]))
 
             # Sensors
             elif key == "projected_g":
@@ -185,6 +231,8 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
                 rr.log(f"sensors/{key}", rr.Scalars(scalar_values))
             else:
                 rr.log(f"sensors/{key}", rr.Scalars([float(value)]))
+
+    logger.info("Logged %d lines", line_count)
 
 
 try:
