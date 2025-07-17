@@ -225,8 +225,11 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
                 rr.log("sensors/gyro_comps", rr.Scalars(scalar_values))
                 rr.log("sensors/gyro", rr.Arrows3D(vectors=[scalar_values]))
             elif key == "quaternion":
-                quat = rr.log("sensors/quaternion", rr.Quaternion(xyzw=[value[1], value[2], value[3],
-                                               value[0]]))
+                wxyz = [float(v) for v in value]
+                xyzw = [wxyz[1], wxyz[2], wxyz[3], wxyz[0]]
+                rr.log("sensors/quaternion", rr.Transform3D(rotation=rr.Quaternion(xyzw=xyzw)))
+                rr.log("sensors/quaternion", rr.Arrows3D(origins=[0,0,0], vectors=[0,0,1]))
+
             # Catch-all, everything else goes in sensors
             elif isinstance(value, (list, tuple)):
                 scalar_values = [float(v) for v in value]
