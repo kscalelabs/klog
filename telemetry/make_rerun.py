@@ -224,6 +224,9 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
                 scalar_values = [float(v) for v in value]
                 rr.log("sensors/gyro_comps", rr.Scalars(scalar_values))
                 rr.log("sensors/gyro", rr.Arrows3D(vectors=[scalar_values]))
+            elif key == "quaternion":
+                quat = rr.log("sensors/quaternion", rr.Quaternion.from_xyzw(value[1], value[2], value[3],
+                                               value[0]))
             # Catch-all, everything else goes in sensors
             elif isinstance(value, (list, tuple)):
                 scalar_values = [float(v) for v in value]
