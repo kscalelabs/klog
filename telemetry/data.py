@@ -87,14 +87,22 @@ def main() -> None:
 
     logger.debug("Running command: %s", cmd_string)
 
-    output_log_path = Path(KINFER_LOG_PATH) / f"{run_id}_output.log"
-    with open(output_log_path, "w") as output_file:
-        proc: subprocess.Popen[str] = subprocess.Popen(
-            cmd_string, env=env, shell=True, text=True, stdout=output_file, stderr=output_file
-        )
-
     try:
+        output_log_path = Path(KINFER_LOG_PATH) / f"{run_id}_output.log"
+        with open(output_log_path, "w") as output_file:
+            proc: subprocess.Popen[str] = subprocess.Popen(
+                cmd_string, env=env, shell=True, text=True, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, bufsize=1
+            )
+
+            for line in proc.stdout:
+                print(line, end="")
+                output_file.write(line)
+
+
+
         proc.wait()
+
     except KeyboardInterrupt:
         logger.info("Sending ctrl-c to process")
         proc.send_signal(signal.SIGINT)
@@ -181,7 +189,7 @@ def make_rerun(candump: bool = False) -> None:
             subprocess.run(
                 ["scp", str(candump_file), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/candump.log"], check=False
             )
-            candump_file.move(KINFER_LOG_PATH / f"{run_id}.candump")
+            candump_file.rename(KINFER_LOG_PATH / f"{run_id}.candump")
         else:
             logger.warning("Candump file doesn't exist!")
 
