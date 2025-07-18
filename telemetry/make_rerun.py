@@ -220,6 +220,10 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
                 for i, val in enumerate(value):
                     rr.log(f"policy_output/{joint_names[i]}", rr.Scalars([float(val)]))
 
+            elif key == "joint_amps":
+                for i, val in enumerate(value):
+                    rr.log(f"joint_amps/{joint_names[i]}", rr.Scalars([float(val)]))
+
             # Sensors
             elif key == "projected_g":
                 scalar_values = [float(v) for v in value]
