@@ -175,6 +175,15 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
 
     line_count = 0
 
+    logger.debug("Loding stl")
+
+
+    script_path = Path(__file__).resolve()
+    project_root = script_path.parent.parent
+    stl_path = project_root / "assets" / "car.stl"
+
+    rr.log("sensors/quaternion", rr.Asset3D(path=stl_path), static=True)
+
     logger.debug("Attempting to log %d lines from %s", len(data_lines), log_path)
 
     for data in data_lines:
