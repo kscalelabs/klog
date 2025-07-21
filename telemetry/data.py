@@ -142,6 +142,8 @@ def main() -> None:
         if local_log.is_file():
             logger.debug("log file found: %s", local_log)
             moved_log = save_file(local_log, "kinfer_log.ndjson")
+            if moved_log is not None:
+                delete_last_line(moved_log)
         elif uuid_log.is_file():
             logger.debug("log file found: %s", uuid_log)
             moved_log = save_file(uuid_log, "kinfer_log.ndjson")
@@ -150,7 +152,6 @@ def main() -> None:
             sys.exit(1)
 
         if moved_log is not None:
-            delete_last_line(local_log)
             upload_file(moved_log, "kinfer_log.ndjson")
 
         else:
@@ -307,11 +308,12 @@ def make_rerun(candump: bool = False) -> None:
 
 
 def ctrl_c_handler(signum: int, frame: Optional[FrameType]) -> None:
-    logger.info("Caught ctrl-c. Exiting.")
+    logger.info("Caught ctrl-c. Exiting. Run id was: %s", run_id)
     sys.exit(0)
 
 
 if __name__ == "__main__":
     colorlogging.configure()
     logger.info("Starting kbot data collection script.")
+    logger.info("Run id: %s", run_id)
     main()
