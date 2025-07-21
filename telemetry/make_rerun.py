@@ -71,7 +71,7 @@ def make_rerun(run_id: str, robot: str) -> None:
 
     # TODO do this properly lol
     time_start = time.time()
-    while list(run_dir.glob("*.mkv")) 
+    while list(run_dir.glob("*.mkv")):
         if time.time() - time_start > 5:
             logger.warning("No video files found in %s after 5 seconds. Continuing anyway.", run_dir)
             break
