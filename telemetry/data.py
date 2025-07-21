@@ -42,6 +42,7 @@ id_gen: Puid = Puid(total=1e6, risk=1e15, chars=Chars.ALPHANUM_LOWER)
 run_id: str = id_gen.generate()
 
 run_dir = Path(KINFER_LOG_PATH) / run_id
+run_dir.mkdir(parents=True, exist_ok=True)
 
 
 def main() -> None:
@@ -312,6 +313,5 @@ def ctrl_c_handler(signum: int, frame: Optional[FrameType]) -> None:
 
 if __name__ == "__main__":
     colorlogging.configure()
-    print("IM ALIVE")
     logger.info("Starting kbot data collection script.")
     main()
