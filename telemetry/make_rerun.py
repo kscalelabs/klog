@@ -191,6 +191,8 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
 
     logger.debug("Attempting to log %d lines from %s", len(data_lines), log_path)
 
+    line_count = 0
+
     for data in data_lines:
         time_us: Any = data.pop("t_us")
         time: float = float(time_us) / 1e6
@@ -207,12 +209,16 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
                 for i, val in enumerate(value):
                     if i < len(joint_names):
                         rr.log(f"joint/angles/{joint_names[i]}", rr.Scalars([float(val)]))
+                        line_count += 1
+
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
+
             elif key == "joint_vels":
                 for i, val in enumerate(value):
                     if i < len(joint_names):
                         rr.log(f"joint/vels/{joint_names[i]}", rr.Scalars([float(val)]))
+                        line_count += 1
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
@@ -220,40 +226,49 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
             elif key == "command":
                 for i, val in enumerate(value):
                     rr.log(f"command/{i}", rr.Scalars([float(val)]))
+                    line_count += 1
 
             elif key == "output":
                 for i, val in enumerate(value):
                     rr.log(f"policy_output/{joint_names[i]}", rr.Scalars([float(val)]))
+                    line_count += 1
 
             elif key == "joint_amps":
                 for i, val in enumerate(value):
                     rr.log(f"joint_amps/{joint_names[i]}", rr.Scalars([float(val)]))
+                    line_count += 1
 
             # Sensors
             elif key == "projected_g":
                 scalar_values = [float(v) for v in value]
                 rr.log("sensors/projected_g_comps", rr.Scalars(scalar_values))
                 rr.log("sensors/projected_g", rr.Arrows3D(vectors=[scalar_values]))
+                line_count += 1
             elif key == "accel":
                 scalar_values = [float(v) for v in value]
                 rr.log("sensors/accel_comps", rr.Scalars(scalar_values))
                 rr.log("sensors/accel", rr.Arrows3D(vectors=[scalar_values]))
+                line_count += 1
             elif key == "gyro":
                 scalar_values = [float(v) for v in value]
                 rr.log("sensors/gyro_comps", rr.Scalars(scalar_values))
                 rr.log("sensors/gyro", rr.Arrows3D(vectors=[scalar_values]))
+                line_count += 1
             elif key == "quaternion":
                 wxyz = [float(v) for v in value]
                 xyzw = [wxyz[1], wxyz[2], wxyz[3], wxyz[0]]
                 rr.log("sensors/quaternion", rr.Transform3D(rotation=rr.Quaternion(xyzw=xyzw)))
                 rr.log("sensors/quaternion", rr.Arrows3D(origins=[0,0,0], vectors=[0,0,1]))
+                line_count += 1
 
             # Catch-all, everything else goes in sensors
             elif isinstance(value, (list, tuple)):
                 scalar_values = [float(v) for v in value]
                 rr.log(f"sensors/{key}", rr.Scalars(scalar_values))
+                line_count += 1
             else:
                 rr.log(f"sensors/{key}", rr.Scalars([float(value)]))
+                line_count += 1
 
     logger.info("Logged %d lines", line_count)
 
