@@ -70,7 +70,12 @@ def make_rerun(run_id: str, robot: str) -> None:
         log_candump(candump_path)
 
     # TODO do this properly lol
-    while list(run_dir.glob("*.mkv")):
+    time_start = time.time()
+    while list(run_dir.glob("*.mkv")) 
+        if time.time() - time_start > 5:
+            logger.warning("No video files found in %s after 5 seconds. Continuing anyway.", run_dir)
+            break
+
         time.sleep(0.1)
         pass
 

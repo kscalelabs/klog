@@ -41,6 +41,8 @@ KINFER_LOG_PATH = Path("/home/dpsh/kinfer-logs")
 id_gen: Puid = Puid(total=1e6, risk=1e15, chars=Chars.ALPHANUM_LOWER)
 run_id: str = id_gen.generate()
 
+run_dir = Path(KINFER_LOG_PATH) / run_id
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -89,7 +91,10 @@ def main() -> None:
 
     logger.debug("Running command: %s", cmd_string)
 
-    output_log_path = Path(KINFER_LOG_PATH) / f"{run_id}_output.log"
+    output_log_path: Path = run_dir / "output.log"
+
+    command_file: Path = run_dir / "command"
+    command_file.write_text(cmd_string, encoding="utf-8")
 
     try:
         with open(output_log_path, "w") as output_file:
@@ -118,29 +123,45 @@ def main() -> None:
             proc.kill()
             proc.wait()
 
-    signal.signal(signal.SIGINT, ctrl_c_handler)
-
     logger.info("Process finished. Continuing with processing.")
-
-    command_file: Path = Path("command")
-    command_file.write_text(cmd_string, encoding="utf-8")
-    upload_file(command_file, "command")
-    save_file(command_file, "command")
-
-    upload_file(output_log_path, "output.log")
-    save_file(output_log_path, "output.log")
-
-    if args.candump:
-        candump_proc.terminate()
-        logger.debug("Stopped candump process")
-        upload_file(Path(f"{run_id}.candump"), "candump.log")
-        save_file(Path(f"{run_id}.candump"), "candump.log")
 
     if not args.no_camera:
         stop_video()
 
+
     if args.process:
-        make_rerun(args.candump)
+        upload_file(command_file, "command")
+
+        upload_file(output_log_path, "output.log")
+
+        # Send kinfer log
+        local_log = Path("events.log").resolve()
+        uuid_log = Path(KINFER_LOG_PATH / f"{run_id}.ndjson")
+
+        if local_log.is_file():
+            logger.debug("log file found: %s", local_log)
+            moved_log = save_file(local_log, "kinfer_log.ndjson")
+        elif uuid_log.is_file():
+            logger.debug("log file found: %s", uuid_log)
+            moved_log = save_file(uuid_log, "kinfer_log.ndjson")
+        else:
+            logger.error("No log file found! Exiting.")
+            sys.exit(1)
+
+        if moved_log is not None:
+            delete_last_line(local_log)
+            upload_file(moved_log, "kinfer_log.ndjson")
+
+        else:
+            logger.error("Failed to save local log file.")
+
+        if args.candump:
+            candump_proc.terminate()
+            logger.debug("Stopped candump process")
+            upload_file(Path(f"{run_id}.candump"), "candump.log")
+            save_file(Path(f"{run_id}.candump"), "candump.log")
+
+        make_rerun()
 
 
 def upload_file(file: Path, name: str = None) -> bool:
@@ -163,13 +184,11 @@ def upload_file(file: Path, name: str = None) -> bool:
         return False
 
 
-def save_file(file: Path, name: str = None) -> bool:
+def save_file(file: Path, name: str = None) -> Optional[Path]:
     if file.is_file():
         logger.debug("Saving file %s to %s", file, KINFER_LOG_PATH)
 
-        run_dir = Path(KINFER_LOG_PATH) / run_id
-
-        while free_space() < 10:
+        while free_space() < 5:
             logger.warning("Not enough free space on disk: %d GB.", free_space())
             delete_oldest()
 
@@ -180,17 +199,30 @@ def save_file(file: Path, name: str = None) -> bool:
         logger.debug("Moving file %s to %s/%s", file, run_dir, name)
 
         run_dir.mkdir(parents=True, exist_ok=True)
+        dest = Path(run_dir / (name if name else file.name))
+
         try:
-            file.rename(run_dir / file.name)
-            return True
+            dest = file.rename(dest)
+            return dest
+
+        except PermissionError as e:
+            logger.warning("Permission error moving file %s. Trying copy instead",
+                           file, e)
+            try:
+                dest.write_bytes(file.read_bytes())
+                return dest
+
+            except Exception as e:
+                logger.error("Failed to move file %s: %s", file, e)
+                return None
+
         except Exception as e:
             logger.error("Failed to move file %s: %s", file, e)
-            return False
+            return None
 
     else:
         logger.error("File %s not found.", file)
-        return False
-
+        return None
 
 def get_size(root_directory: Path) -> float:
     size = sum(f.stat().st_size for f in root_directory.glob("**/*") if f.is_file())
@@ -212,8 +244,8 @@ def logdir_size() -> float:
 def delete_oldest() -> None:
     # delete the oldest run directory in KINFER_LOG_PATH
     run_dirs = sorted(KINFER_LOG_PATH.glob("*/"), key=lambda d: d.stat().st_mtime)
-    logger.warning("Deleting oldest run directory in %s: %s", KINFER_LOG_PATH, run_dirs[0])
-    input("enter to confirm")
+    logger.warning("Ready to delete oldest run directory in %s: %s. Press enter to confirm.",
+                   KINFER_LOG_PATH, run_dirs[0])
     shutil.rmtree(run_dirs[0], ignore_errors=True)
 
 
@@ -250,12 +282,6 @@ def stop_video() -> None:
 
 
 def make_rerun(candump: bool = False) -> None:
-    local_log = Path("events.log").resolve()
-    delete_last_line(local_log)
-
-    upload_file(local_log, "kinfer_log.ndjson")
-    save_file(local_log, "kinfer_log.ndjson")
-
     # Setup file for logging progress of these scripts
     Path("/tmp/kbot-progress").unlink(missing_ok=True)
     logfile: TextIO = open("/tmp/kbot-progress", "a")
