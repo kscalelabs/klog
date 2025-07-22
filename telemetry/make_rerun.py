@@ -223,15 +223,23 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
             # Control
             elif key == "command":
                 for i, val in enumerate(value):
-                    rr.log(f"command/{i}", rr.Scalars([float(val)]))
+                    if i < len(joint_names):
+                        rr.log(f"command/{i}", rr.Scalars([float(val)]))
+
 
             elif key == "output":
                 for i, val in enumerate(value):
-                    rr.log(f"policy_output/{joint_names[i]}", rr.Scalars([float(val)]))
+                    if i < len(joint_names):
+                        rr.log(f"policy_output/{joint_names[i]}", rr.Scalars([float(val)]))
+                    else:
+                        logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
             elif key == "joint_amps":
                 for i, val in enumerate(value):
-                    rr.log(f"joint_amps/{joint_names[i]}", rr.Scalars([float(val)]))
+                    if i < len(joint_names):
+                        rr.log(f"policy_output/{joint_names[i]}", rr.Scalars([float(val)]))
+                    else:
+                        logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
             # Sensors
             elif key == "projected_g":
