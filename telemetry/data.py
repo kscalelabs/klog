@@ -50,16 +50,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--name", "-n", help="Name for the run. Should be short")
-    parser.add_argument("--notes", help="Notes on the run. Can be long and/or multiline")
+
+    parser.add_argument("--notes", help="Notes/description of the run. Can be long and/or multiline")
 
     parser.add_argument(
-        "--process",
+        "--no-process",
         action="store_true",
         help=(
-            "Process "
-            "immediately, sending log file to remote machine and "
-            "logging to rerun. Otherwise log file can be "
-            "transferred later."
+            "Don't automatically upload files to the remote machine. "
+            "Log files will still be saved locally, but file transfer and rerun "
+            "generation will need to be done manually."
         ),
     )
 
@@ -137,7 +137,7 @@ def main() -> None:
         stop_video()
 
 
-    if args.process:
+    if not args.no_process:
         upload_file(metadata_file, "metadata.json")
 
         upload_file(output_log_path, "output.log")
