@@ -238,6 +238,7 @@ def delete_oldest() -> None:
     run_dirs = sorted(KINFER_LOG_PATH.glob("*/"), key=lambda d: d.stat().st_mtime)
     logger.warning("Ready to delete oldest run directory in %s: %s. Press enter to confirm.",
                    KINFER_LOG_PATH, run_dirs[0])
+    input()
     shutil.rmtree(run_dirs[0], ignore_errors=True)
 
 
