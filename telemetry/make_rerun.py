@@ -51,7 +51,7 @@ def make_rerun(run_id: str, robot: str) -> None:
 
     ## Rerun things
     logger.debug("Initializing rerun. Will save file to %s.", rrd_path)
-    rr.init("kbot-garage")
+    rr.init("kbot-garage", recording_id=run_id[0:8])
     rr.save(rrd_path)
 
     # Log data from kinfer log file
