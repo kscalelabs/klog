@@ -49,9 +49,13 @@ run_dir.mkdir(parents=True, exist_ok=True)
 def main() -> None:
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--name", "-n", help="Name for the run. Should be short")
+    parser.add_argument("--name", "-n", type=str, nargs="?", const="",
+                        help="Name for the run. Should be short. "
+                        "Will be requested interactively if not provided.")
 
-    parser.add_argument("--notes", help="Notes/description of the run. Can be long and/or multiline")
+    parser.add_argument("--notes", type=str, nargs="?", const="",
+                        help="Notes on the run. Can be long and/or multiline. "
+                        "Will be requested interactively if not provided.")
 
     parser.add_argument(
         "--no-process",
@@ -87,6 +91,7 @@ def main() -> None:
 
         logger.debug("Started candump process with pid %d", candump_proc.pid)
 
+    args.cmd.remove("--")
     cmd_string = " ".join(args.cmd)
 
     logger.debug("Running command: %s", cmd_string)
@@ -132,6 +137,27 @@ def main() -> None:
             proc.wait()
 
     logger.info("Process finished. Continuing with processing.")
+
+    # Ask for name and notes if not provided
+    if args.name is not None and not args.name.strip():
+        import readline
+        try:
+            metadata["name"] = input("Name for this run: ")
+            with open(metadata_file, "w") as f:
+                json.dump(metadata, f, indent=4)
+        except KeyboardInterrupt:
+            pass
+
+    if args.notes is not None and not args.notes.strip():
+        from prompt_toolkit import prompt
+        try:
+            metadata["notes"] = prompt("Notes for this run (ctrl-D to finish):\n> ",
+                                       multiline=True,
+                                       prompt_continuation=lambda *_ : "> ").strip()
+            with open(metadata_file, "w") as f:
+                json.dump(metadata, f, indent=4)
+        except KeyboardInterrupt:
+            pass
 
     if not args.no_camera:
         stop_video()
