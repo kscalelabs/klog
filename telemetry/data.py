@@ -205,19 +205,8 @@ def save_file(file: Path, name: str = None) -> Optional[Path]:
         dest = Path(run_dir / (name if name else file.name))
 
         try:
-            dest = file.rename(dest)
+            dest.write_bytes(file.read_bytes())
             return dest
-
-        except PermissionError as e:
-            logger.warning("Permission error moving file %s. Trying copy instead",
-                           file, e)
-            try:
-                dest.write_bytes(file.read_bytes())
-                return dest
-
-            except Exception as e:
-                logger.error("Failed to move file %s: %s", file, e)
-                return None
 
         except Exception as e:
             logger.error("Failed to move file %s: %s", file, e)
