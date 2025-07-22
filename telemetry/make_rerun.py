@@ -237,7 +237,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
             elif key == "joint_amps":
                 for i, val in enumerate(value):
                     if i < len(joint_names):
-                        rr.log(f"policy_output/{joint_names[i]}", rr.Scalars([float(val)]))
+                        rr.log(f"motor_current/{joint_names[i]}", rr.Scalars([float(val)]))
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
