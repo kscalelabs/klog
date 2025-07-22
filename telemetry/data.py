@@ -82,7 +82,8 @@ def main() -> None:
     env["KINFER_LOG_UUID"] = run_id
 
     if args.candump:
-        candump_cmd = f"candump -x -a -t a -H -D any > {run_id}.candump"
+        candump_path = run_dir / "candump.log"
+        candump_cmd = f"candump -x -a -t a -H -D any > {candump_path.resolve().as_posix()}"
         logger.debug("%s", candump_cmd)
         candump_proc: subprocess.Popen[str] = subprocess.Popen(candump_cmd, text=True, shell=True)
 
