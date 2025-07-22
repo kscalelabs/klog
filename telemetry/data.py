@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from types import FrameType
 from typing import Optional, TextIO
+import json
 
 import colorlogging
 from puid import Chars, Puid
@@ -48,11 +49,8 @@ run_dir.mkdir(parents=True, exist_ok=True)
 def main() -> None:
     parser = argparse.ArgumentParser()
 
-    # TODO args
-    # parser.add_argument("--name", "-n", help="Name for the run. Should be "
-    # "short")
-    # parser.add_argument("--notes", help="Notes on the run. Can be long and/or "
-    # "multiline")
+    parser.add_argument("--name", "-n", help="Name for the run. Should be short")
+    parser.add_argument("--notes", help="Notes on the run. Can be long and/or multiline")
 
     parser.add_argument(
         "--process",
@@ -95,8 +93,16 @@ def main() -> None:
 
     output_log_path: Path = run_dir / "output.log"
 
-    command_file: Path = run_dir / "command"
-    command_file.write_text(cmd_string, encoding="utf-8")
+    metadata_file: Path = run_dir / "metadata.json"
+    metadata = {
+            "run_id": run_id,
+            "command": cmd_string,
+            "name": args.name if args.name else "",
+            "notes": args.notes if args.notes else ""
+            }
+
+    with open(metadata_file, "w") as f:
+        json.dump(metadata, f, indent=4)
 
     try:
         with open(output_log_path, "w") as output_file:
@@ -132,7 +138,7 @@ def main() -> None:
 
 
     if args.process:
-        upload_file(command_file, "command")
+        upload_file(metadata_file, "metadata.json")
 
         upload_file(output_log_path, "output.log")
 
