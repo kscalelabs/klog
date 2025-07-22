@@ -82,8 +82,8 @@ def main() -> None:
     env["KINFER_LOG_UUID"] = run_id
 
     if args.candump:
-        candump_path = run_dir / "candump.log"
-        candump_cmd = f"candump -x -a -t a -H -D any > {candump_path.resolve().as_posix()}"
+        candump_path = (run_dir / "candump.log").resolve()
+        candump_cmd = f"candump -x -a -t a -H -D any > {candump_path.as_posix()}"
         logger.debug("%s", candump_cmd)
         candump_proc: subprocess.Popen[str] = subprocess.Popen(candump_cmd, text=True, shell=True)
 
@@ -161,8 +161,8 @@ def main() -> None:
         if args.candump:
             candump_proc.terminate()
             logger.debug("Stopped candump process")
-            upload_file(Path(f"{run_id}.candump"), "candump.log")
-            save_file(Path(f"{run_id}.candump"), "candump.log")
+            upload_file(candump_path, "candump.log")
+            save_file(candump_path, "candump.log")
 
         make_rerun()
 
