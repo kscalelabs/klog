@@ -91,7 +91,11 @@ def main() -> None:
 
         logger.debug("Started candump process with pid %d", candump_proc.pid)
 
-    args.cmd.remove("--")
+    try:
+        args.cmd.remove("--")
+    except ValueError:
+        pass
+
     cmd_string = " ".join(args.cmd)
 
     logger.debug("Running command: %s", cmd_string)
