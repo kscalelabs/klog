@@ -45,7 +45,6 @@ run_id: str = id_gen.generate()
 run_dir = Path(KINFER_LOG_PATH) / run_id
 run_dir.mkdir(parents=True, exist_ok=True)
 
-
 def main() -> None:
     parser = argparse.ArgumentParser()
 
@@ -142,6 +141,8 @@ def main() -> None:
             proc.wait()
 
     logger.info("Process finished. Continuing with processing.")
+
+    signal.signal(signal.SIGINT, ctrl_c_handler)
 
     # Ask for name and notes if not provided
     if args.name is not None and not args.name.strip():
@@ -336,7 +337,8 @@ def make_rerun(candump: bool = False) -> None:
 
 
 def ctrl_c_handler(signum: int, frame: Optional[FrameType]) -> None:
-    logger.info("Caught ctrl-c. Exiting. Run id was: %s", run_id)
+    logger.info("Caught ctrl-c. Stopping video and exiting. Run id was: %s", run_id)
+    stop_video()
     sys.exit(0)
 
 
