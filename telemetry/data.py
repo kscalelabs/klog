@@ -339,7 +339,7 @@ def make_rerun(candump: bool = False) -> None:
 def ctrl_c_handler(signum: int, frame: Optional[FrameType]) -> None:
     logger.info("Caught ctrl-c. Stopping video and exiting. Run id was: %s", run_id)
     stop_video()
-    sys.exit(0)
+    sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -259,6 +259,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
                 xyzw = [wxyz[1], wxyz[2], wxyz[3], wxyz[0]]
                 rr.log("sensors/quaternion", rr.Transform3D(rotation=rr.Quaternion(xyzw=xyzw)))
                 rr.log("sensors/quaternion", rr.Arrows3D(origins=[0,0,0], vectors=[0,0,1]))
+                rr.log(f"sensors/quat_comps (wxyz)", rr.Scalars(wxyz))
 
             # Catch-all, everything else goes in sensors
             elif isinstance(value, (list, tuple)):
