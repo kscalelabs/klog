@@ -105,6 +105,7 @@ def main() -> None:
     metadata_file: Path = run_dir / "metadata.json"
     metadata = {
             "run_id": run_id,
+            "timestamp": pacific.localize(datetime.now()).isoformat(),
             "command": cmd_string,
             "name": args.name if args.name else "",
             "notes": args.notes if args.notes else ""
