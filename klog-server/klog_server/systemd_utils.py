@@ -1,0 +1,78 @@
+import subprocess
+from pathlib import Path
+import shutil
+import logging
+import inspect
+
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
+
+def systemd_service(service_name: str, description: str | None = None):
+    """
+    Decorator to create a systemd service for a function.
+    """
+    def decorator(func):
+        return SystemdService(service_name, func, description)
+    return decorator
+
+class SystemdService:
+    def __init__(self, service_name: str, func = None, description: str | None = None):
+        sig = inspect.signature(func)
+        if any(param.kind in (param.POSITIONAL_OR_KEYWORD,
+                              param.POSITIONAL_ONLY,
+                              param.KEYWORD_ONLY) for param in sig.parameters.values()):
+            raise TypeError(f"Function {func.__name__} must not accept any arguments.")
+
+        self.func = func
+        self.service_name = service_name
+        self.description = description or service_name
+
+    def __call__(self, *args, **kwargs):
+        return self.func(*args, **kwargs)
+
+    def start(self):
+        proc = subprocess.run(["systemctl", "--user", "start", self.service_name])
+
+    def restart(self):
+        proc = subprocess.run(["systemctl", "--user", "restart", self.service_name])
+
+    def stop(self):
+        proc = subprocess.run(["systemctl", "--user", "stop", self.service_name])
+
+    def status(self):
+        proc = subprocess.run(["systemctl", "--user", "stop", self.service_name])
+
+    def enable(self):
+        proc = subprocess.run(["systemctl", "--user", "enable", self.service_name])
+
+    def disable(self):
+        proc = subprocess.run(["systemctl", "--user", "disable", self.service_name])
+
+    def install_service(self):
+        exec_path = shutil.which(self.service_name)
+
+        if exec_path is None:
+            logger.error(f"{self.service_name} command not found. Please ensure it is installed and in your PATH.")
+            return
+        else:
+            exec_path = Path(exec_path).resolve()
+
+        # create a systemd unit
+        user_systemd = Path.home() / ".config/systemd/user"
+        user_systemd.mkdir(parents=True, exist_ok=True)
+
+        unit_file = user_systemd / "klog-sync.service"
+        unit_file.write_text(f"""
+    [Unit]
+    Description={self.description}
+    After=network.target
+
+    [Service]
+    ExecStart={exec_path}
+    Restart=always
+
+    [Install]
+    WantedBy=default.target
+    """)
+
+        subprocess.run(["systemctl", "--user", "daemon-reload"])

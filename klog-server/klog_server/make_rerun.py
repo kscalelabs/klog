@@ -16,7 +16,7 @@ import numpy.typing as npt
 import rerun as rr
 from pytz import timezone, utc
 
-from telemetry.utils import load_joint_names
+from .utils import load_joint_names
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -24,18 +24,16 @@ logger.setLevel(logging.DEBUG)
 
 pacific = timezone("America/Los_Angeles")
 
-KBOT_LOG_PATH: str = "/home/syndicate/kbot-logs"
-
-
-def make_rerun(run_id: str, robot: str) -> None:
-    logger.info("Creating rerun file for run: %s", run_id)
-    data_dir: Path = Path(KBOT_LOG_PATH)
-
-    run_dir: Path = data_dir / run_id
+def make_rerun(run_dir: Path, robot: str) -> None:
+    logger.debug("Rerun version: %s", rr.__version__)
 
     if not run_dir.is_dir():
-        logger.error("Could not find run %s in %s", run_id, data_dir)
+        logger.error("Run directory %s does not exist or is not a directory.", run_dir)
         sys.exit(2)
+
+    logger.info("Creating rerun file with data from %s", run_dir)
+
+    run_id: str = run_dir.name
 
     logger.debug("Target directory for this run: %s", run_dir)
     log_path: Path = run_dir / "kinfer_log.ndjson"
@@ -69,16 +67,6 @@ def make_rerun(run_id: str, robot: str) -> None:
         logger.info("Logging candump data")
         log_candump(candump_path)
 
-    # TODO do this properly lol
-    time_start = time.time()
-    while list(run_dir.glob("*.mkv")):
-        if time.time() - time_start > 5:
-            logger.warning("No video files found in %s after 5 seconds. Continuing anyway.", run_dir)
-            break
-
-        time.sleep(0.1)
-        pass
-
     # Log video data
     for vid_path in run_dir.glob("*.mp4"):
         log_video_data(vid_path)
@@ -89,6 +77,13 @@ def make_rerun(run_id: str, robot: str) -> None:
 
     logger.info("Finished compacting. Rerun file is ready.")
 
+    zip_path: str = str(run_dir / f"{run_id}.zip")
+
+    logger.info("Zipping rerun file to %s", zip_path)
+
+    zip_list = [str(f) for f in run_dir.iterdir()]
+
+    subprocess.run(["zip", zip_path, *zip_list], check=True)
 
 def get_timestamps(vid_path: Path) -> list[datetime]:
     with open(vid_path.with_suffix(".txt")) as f:
@@ -109,12 +104,10 @@ def log_video_data(vid_path: Path) -> None:
 
     vid_timestamps_ns: npt.NDArray[np.int64] = vid_asset.read_frame_timestamps_nanos()
 
-    rr.send_columns(
-        cam_name,
-        indexes=[rr.TimeColumn("time", timestamp=real_timestamps)],
-        columns=rr.VideoFrameReference.columns_nanos(vid_timestamps_ns),
-    )
-
+    for timestamp, frame_ns in zip(real_timestamps, vid_timestamps_ns):
+        logger.debug("Logging video frame at %s with timestamp %d ns", timestamp, frame_ns)
+        rr.set_time("time", timestamp=timestamp)
+        rr.log(cam_name, rr.VideoFrameReference(nanoseconds=int(frame_ns)))
 
 def log_candump(candump_path: Path) -> None:
     logger.info("Logging CAN dump data from %s", candump_path)
@@ -273,12 +266,15 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
     logger.info("Logged %d lines", line_count)
 
 
-try:
-    run_id: str = sys.argv[1].strip()
-except IndexError:
-    logger.error("usage: python make_rerun.py <UUID>")
-    sys.exit(1)
+def main():
+    colorlogging.configure()
+    try:
+        run_dir: Path = Path(sys.argv[1].strip())
+    except IndexError:
+        logger.error("usage: python make_rerun.py <UUID>")
+        sys.exit(1)
+
+    make_rerun(run_dir, "kbot")
 
 if __name__ == "__main__":
-    colorlogging.configure()
-    make_rerun(run_id, "kbot")
+    main()

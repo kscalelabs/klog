@@ -11,8 +11,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from types import FrameType
-from typing import Optional, TextIO
 import json
+from prompt_toolkit import prompt
 
 import colorlogging
 from puid import Chars, Puid
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
 
 pacific = timezone("America/Los_Angeles")
-KBOT_LOG_PATH = Path("/home/syndicate/kbot-logs")  # on deploymentlaptop
+
 user: str = "syndicate"
 host: str = "deploymentlaptop"
 
@@ -53,8 +53,8 @@ def main() -> None:
                         "Will be requested interactively if not provided.")
 
     parser.add_argument("--notes", type=str, nargs="?", const="",
-                        help="Notes on the run. Can be long and/or multiline. "
-                        "Will be requested interactively if not provided.")
+                        help="Request notes for the run interactively after it's "
+                        "completed.")
 
     parser.add_argument(
         "--no-process",
@@ -74,8 +74,21 @@ def main() -> None:
 
     args = parser.parse_args()
 
+    stop_klog_proc = subprocess.run(["klog-sync", "stop"])
+
+    if stop_klog_proc.returncode != 0:
+        logger.error("Failed to stop klog-sync: %s", stop_klog_proc.stderr)
+    else:
+        logger.debug("Paused klog-sync")
+
     if not args.no_camera:
         start_video()
+
+    # store name of kinfer file
+    for arg in args.cmd:
+        if arg.endswith(".kinfer"):
+            kinfer_file = Path(arg).resolve()
+            save_file(kinfer_file)
 
     # Passthrough user commmand, with environment set up and nice error handling
     env: dict[str, str] = os.environ.copy()
@@ -154,8 +167,10 @@ def main() -> None:
         except KeyboardInterrupt:
             pass
 
+    if not args.no_camera:
+        stop_video()
+
     if args.notes is not None and not args.notes.strip():
-        from prompt_toolkit import prompt
         try:
             metadata["notes"] = prompt("Notes for this run (ctrl-D to finish):\n> ",
                                        multiline=True,
@@ -165,15 +180,14 @@ def main() -> None:
         except KeyboardInterrupt:
             pass
 
-    if not args.no_camera:
-        stop_video()
-
+    stop_sync_proc = subprocess.run(["klog-sync", "start"])
+    if stop_sync_proc.returncode != 0:
+        logger.error("Failed to restart klog-sync: %s", stop_sync_proc.stderr)
+    else:
+        logger.debug("Resumed klog-sync")
+    
 
     if not args.no_process:
-        upload_file(metadata_file, "metadata.json")
-
-        upload_file(output_log_path, "output.log")
-
         # Send kinfer log
         local_log = Path("events.log").resolve()
         uuid_log = Path(KINFER_LOG_PATH / f"{run_id}.ndjson")
@@ -190,42 +204,19 @@ def main() -> None:
             logger.error("No log file found! Exiting.")
             sys.exit(1)
 
-        if moved_log is not None:
-            upload_file(moved_log, "kinfer_log.ndjson")
-
-        else:
-            logger.error("Failed to save local log file.")
-
         if args.candump:
             candump_proc.terminate()
             logger.debug("Stopped candump process")
-            upload_file(candump_path, "candump.log")
             save_file(candump_path, "candump.log")
 
-        make_rerun()
+        try:
+            save_file(kinfer_file)
+            logger.info("Saved kinfer file: %s", kinfer_file)
 
+        except FileNotFoundError:
+            logger.error("Kinfer file not found.")
 
-def upload_file(file: Path, name: str = None) -> bool:
-    if file.is_file():
-        logger.debug("Uploading file %s to %s@%s", file, user, host)
-
-        proc = subprocess.run(
-            ["scp", str(file), f"{user}@{host}:{KBOT_LOG_PATH}/{run_id}/{name}"],
-            check=False,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        if proc.returncode != 0:
-            logger.error("Failed to upload file %s:\n%s", file, proc.stdout)
-            return False
-
-    else:
-        logger.error("File %s not found.", file)
-        return False
-
-
-def save_file(file: Path, name: str = None) -> Optional[Path]:
+def save_file(file: Path, name: str | None = None) -> Path | None:
     if file.is_file():
         logger.debug("Saving file %s to %s", file, KINFER_LOG_PATH)
 
@@ -312,33 +303,10 @@ def stop_video() -> None:
     logger.info("Stopped video recording.")
 
 
-def make_rerun(candump: bool = False) -> None:
-    # Setup file for logging progress of these scripts
-    Path("/tmp/kbot-progress").unlink(missing_ok=True)
-    logfile: TextIO = open("/tmp/kbot-progress", "a")
-
-    logger.info("Generating rerun log.")
-    cmds: str = f"""
-    rm /tmp/kbot-progress 2>/dev/null # delete progress file if it exists
-    source ~/.bashrc && conda activate rerun
-
-    # Moderate amount of weirdness to make the progress logging work
-    nohup script -qfc 'python -u /home/{user}/kbot-logs/make_rerun.py {run_id}' /tmp/kbot-progress &
-    """
-    subprocess.Popen(
-        ["ssh", f"{user}@{host}", cmds],
-        stdout=logfile,
-        stderr=logfile,
-        start_new_session=True,
-        text=True,
-    )
-
-    logger.info("Processing continuing on %s. `tail -f /tmp/kbot-progress` to see output.", host)
-
-
-def ctrl_c_handler(signum: int, frame: Optional[FrameType]) -> None:
+def ctrl_c_handler(signum: int, frame: FrameType | None) -> None:
     logger.info("Caught ctrl-c. Stopping video and exiting. Run id was: %s", run_id)
     stop_video()
+    subprocess.run(["klog-sync", "start"])
     sys.exit(1)
 
 

@@ -1,0 +1,12 @@
+# TODO support shit like this
+targets:
+  data:
+    source_dir: "~/fake-logs"
+    remote_host: "klog"
+    remote_user: "data"
+    rsync_module: "klog"
+  policies:
+    source_dir:
+      - "~/kscale/policies"
+      - "~/policies"
+    remote_host: "kbotv2-no11"

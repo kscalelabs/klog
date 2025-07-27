@@ -55,7 +55,10 @@ done
 
 if $all_success; then
     rm "$KBOT_LOG_PATH/$id/"*.mkv 2>/dev/null
+    klog-sync start
     exit 0
 else
+    klog-sync start
     exit 1
 fi
+

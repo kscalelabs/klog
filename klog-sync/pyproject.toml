@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "klog-sync"
+version = "0.0.1"
+description = "Klog Syncing Daemon"
+readme = "Readme.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }  # or omit/change if not using MIT
+authors = [
+  { name = "AJ Williams" }
+]
+urls = { Homepage = "https://github.com/kscalelabs/telemetry" }
+
+dependencies = [
+  "watchdog",
+  "pyyaml"
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy",
+  "pytest",
+  "ruff"
+]
+
+[project.scripts]
+klog-sync = "klog_sync.cli:main"
+klog-service = "klog_sync.service:sync_service"

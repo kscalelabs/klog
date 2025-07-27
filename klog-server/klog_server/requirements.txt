@@ -1,6 +1,6 @@
 # requirements.txt
 
-rerun-sdk
+rerun-sdk==0.24.0
 urdfpy
 puid-py
 colorlogging
