@@ -13,7 +13,6 @@ exit_code=0
 # v4l2-ctl -d $cam_blue --set-fmt-video width=1920,height=1080,pixelformat=MJPG
 # ps -p "${rec_pids[*]}" -o comm | grep ffmpeg
 
-
 # Pause syncing while recording
 klog-sync stop
 

@@ -71,6 +71,9 @@ def make_rerun(run_dir: Path, robot: str) -> None:
     for vid_path in run_dir.glob("*.mp4"):
         log_video_data(vid_path)
 
+
+    delete_triggers(run_dir)
+
     # Compact file
     logger.info("Compacting rerun file.")
     subprocess.run(["rerun", "rrd", "compact", "--output", rrd_path, rrd_path], check=False)
@@ -78,12 +81,18 @@ def make_rerun(run_dir: Path, robot: str) -> None:
     logger.info("Finished compacting. Rerun file is ready.")
 
     zip_path: str = str(run_dir / f"{run_id}.zip")
-
     logger.info("Zipping rerun file to %s", zip_path)
-
     zip_list = [str(f) for f in run_dir.iterdir()]
-
     subprocess.run(["zip", zip_path, *zip_list], check=True)
+    logger.info("Zip file ready.")
+
+def delete_triggers(run_dir: Path) -> None:
+    if (run_dir / "run_completed").exists():
+        (run_dir / "run_completed").unlink()
+
+    if (run_dir / "video_done").exists():
+        (run_dir / "video_done").unlink()
+
 
 def get_timestamps(vid_path: Path) -> list[datetime]:
     with open(vid_path.with_suffix(".txt")) as f:
@@ -177,8 +186,8 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
 
 
     script_path = Path(__file__).resolve()
-    project_root = script_path.parent.parent
-    stl_path = project_root / "assets" / "car.stl"
+    project_src = script_path.parent
+    stl_path = project_src / "assets" / "car.stl"
 
     rr.log("sensors/quaternion", rr.Asset3D(path=stl_path), static=True)
 

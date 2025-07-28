@@ -1,12 +1,12 @@
 # Makefile
 
 define HELP_MESSAGE
-telemetry
+klog-server
 
 # Installing
 
-1. Create a new Conda environment: `conda create --name telemetry python=3.11`
-2. Activate the environment: `conda activate telemetry`
+1. Create a new Conda environment: `conda create --name klog-server python=3.11`
+2. Activate the environment: `conda activate klog-server`
 3. Install the package: `make install-dev`
 
 # Running Tests
@@ -40,7 +40,7 @@ push-to-pypi: build-for-pypi
 #       Static Checks      #
 # ------------------------ #
 
-py-files := $(shell find telemetry -name '*.py')
+py-files := $(shell find klog_server -name '*.py')
 
 format:
 	@ruff format $(py-files)

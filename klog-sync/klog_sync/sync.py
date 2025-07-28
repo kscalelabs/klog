@@ -4,17 +4,24 @@ import sys
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 from pathlib import Path
+import logging
+import colorlogging
+import os
+
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
+colorlogging.configure()
 
 def start_sync(cfg):
     src = Path(cfg["source_dir"]).expanduser().resolve()
     dst = f"rsync://{cfg['remote_user']}@{cfg['remote_host']}/{cfg['rsync_module']}"
 
+    os.chdir(src)
+
     event_handler = RsyncEventHandler(src, dst)
 
-    event_handler.sync()
-
     observer = Observer()
-    observer.schedule(event_handler, src, recursive=True)
+    observer.schedule(event_handler, src.as_posix(), recursive=True)
     observer.start()
     print(f"Watching {src} for changes...")
     try:
@@ -34,27 +41,35 @@ class RsyncEventHandler(FileSystemEventHandler):
         self.src: Path = src
         self.dst: str = dst
 
-    def sync(self):
-        src_withslash = str(self.src) + "/"
+    def sync(self, src_path: Path):
+        logger.debug("Syncing %s to %s", self.src, self.dst)
 
-        subprocess.run([
+        src_str: str = str(src_path.relative_to(self.src))
+
+        proc = subprocess.run([
             "rsync",
             "-av",
             "--compress",
             "--checksum",
             "--verbose",
+            "--relative",
             "--no-perms",
-            "--skip-compress=mp4/mov/avi/mkv",
+            "--chmod=Du=rwx,Dg=rwx,Do=rx,Fu=rw,Fg=rw,Fo=r",
             "--skip-compress=jpg/jpeg/png/gif/mp4/mov/avi/flv/mkv/webm/gz/bz2",
-            src_withslash,
+            src_str,
             self.dst,
         ])
 
+        logger.info("Done syncing. Exit code was %s", proc.returncode)
+
     def on_closed(self, event):
-        self.sync()
+        self.sync(Path(event.src_path))
+        self.sync(self.src)
 
     def on_created(self, event):
-        self.sync()
+        self.sync(Path(event.src_path))
+        self.sync(self.src)
 
     def on_moved(self, event):
-        self.sync()
+        self.sync(Path(event.src_path))
+        self.sync(self.src)

@@ -7,7 +7,7 @@ from .make_rerun import make_rerun
 import logging
 import colorlogging
 from collections import defaultdict
-from .systemd_utils import SystemdService
+from .systemd_utils import systemd_service
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -16,7 +16,7 @@ colorlogging.configure()
 
 LOG_DIR = Path("/mnt/klog1")
 
-@SystemdService("klog-server")
+@systemd_service("klog-server", "Klog Server Directory Watcher")
 def watch_dir():
     event_handler = EventHandler(LOG_DIR)
 
@@ -39,42 +39,48 @@ def watch_dir():
 
 class EventHandler(FileSystemEventHandler):
     last_processed = defaultdict(lambda: 0.0)
-    cooldown = 0.1  # seconds
+    cooldown = 0.5  # seconds
 
     def __init__(self, dir: Path):
         super().__init__()
         self.dir: Path = dir
 
     def poll(self, event):
-
         src = Path(event.src_path)
 
-        logger.info(f"Event detected: {event.event_type} on {src}")
+        if src.resolve() == LOG_DIR.resolve():
+            return
 
         run_id = src.resolve().relative_to(LOG_DIR.resolve()).parts[0]
         run_dir = LOG_DIR / run_id
 
-        if time.time() - self.last_processed[run_id] < 0.1:
+        if time.time() - self.last_processed[run_id] < self.cooldown * 2:
             logger.info(f"Skipping processing for {run_id} as it was processed recently.")
             return
+        
+        time.sleep(1)
 
-        if (run_dir / 'kinfer_log.ndjson').exists():
-            logger.info(f"Detected kinfer_log.ndjson in {run_dir}, running make_rerun.")
-            make_rerun(run_dir, 'kbot')
+        try:
+            if (run_dir / 'kinfer_log.ndjson').exists():
+                logger.info(f"Detected kinfer_log.ndjson in {run_dir}, running make_rerun.")
+                make_rerun(run_dir, 'kbot')
+                self.last_processed[run_id] = time.time()
 
-            self.last_processed[run_id] = time.time()
+            else:
+                logger.info(f"No kinfer_log.ndjson found in {run_dir}, skipping make_rerun.")
 
-        else:
-            logger.info(f"No kinfer_log.ndjson found in {run_dir}, skipping make_rerun.")
-
-
-    def on_closed(self, event):
-        #self.poll(event)
-        pass
+        except PermissionError:
+            logger.error(f"Permission denied while accessing {run_dir}.")
+            return
 
     def on_created(self, event):
+        logger.debug(f"File created: {event.src_path}")
+        self.poll(event)
+
+    def on_closed(self, event):
+        logger.debug(f"File closed: {event.src_path}")
         self.poll(event)
 
     def on_moved(self, event):
-        #self.poll(event)
-        pass
+        logger.debug(f"File moved: {event.src_path} to {event.dest_path}")
+        self.poll(event)

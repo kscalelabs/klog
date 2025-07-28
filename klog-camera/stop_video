@@ -11,7 +11,7 @@ cam_red='/dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_A250411000405010-video-
 name=$(ps -o args= $(lsof -t $cam_blue))
 if [[ $name =~ rec-.+_.+ ]]; then
     id=$(printf "$name" | awk '{print $1}' | awk -F'_' '{print $NF}')
-    echo "Run id: $id"
+    echo "stopping video from run: $id"
 else
     echo "Failed to find run uuid from process name. Was recording started with \`start_video\`?"
 fi
@@ -54,11 +54,17 @@ for i in "${!pids[@]}"; do
 done
 
 if $all_success; then
-    rm "$KBOT_LOG_PATH/$id/"*.mkv 2>/dev/null
-    klog-sync start
-    exit 0
+    echo "All videos converted successfully."
+    rm "$KBOT_LOG_PATH/$id/"*.mkv
+    exit_code=0
 else
-    klog-sync start
-    exit 1
+    echo "Some videos failed to convert."
+    exit_code=1
 fi
 
+klog-sync start
+
+sleep 1
+
+touch "$KBOT_LOG_PATH/$id/video_done"
+exit $exit_code

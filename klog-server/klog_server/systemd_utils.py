@@ -12,11 +12,11 @@ def systemd_service(service_name: str, description: str | None = None):
     Decorator to create a systemd service for a function.
     """
     def decorator(func):
-        return SystemdService(service_name, func, description)
+        return SystemdService(func, service_name, description)
     return decorator
 
 class SystemdService:
-    def __init__(self, service_name: str, func = None, description: str | None = None):
+    def __init__(self, func: callable, service_name: str, description: str | None = None):
         sig = inspect.signature(func)
         if any(param.kind in (param.POSITIONAL_OR_KEYWORD,
                               param.POSITIONAL_ONLY,

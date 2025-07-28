@@ -11,8 +11,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from types import FrameType
+from typing import TextIO
 import json
 from prompt_toolkit import prompt
+import time
 
 import colorlogging
 from puid import Chars, Puid
@@ -43,7 +45,6 @@ id_gen: Puid = Puid(total=1e6, risk=1e15, chars=Chars.ALPHANUM_LOWER)
 run_id: str = id_gen.generate()
 
 run_dir = Path(KINFER_LOG_PATH) / run_id
-run_dir.mkdir(parents=True, exist_ok=True)
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -76,6 +77,9 @@ def main() -> None:
 
     stop_klog_proc = subprocess.run(["klog-sync", "stop"])
 
+    run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir.chmod(0o775)
+
     if stop_klog_proc.returncode != 0:
         logger.error("Failed to stop klog-sync: %s", stop_klog_proc.stderr)
     else:
@@ -88,7 +92,6 @@ def main() -> None:
     for arg in args.cmd:
         if arg.endswith(".kinfer"):
             kinfer_file = Path(arg).resolve()
-            save_file(kinfer_file)
 
     # Passthrough user commmand, with environment set up and nice error handling
     env: dict[str, str] = os.environ.copy()
@@ -157,6 +160,9 @@ def main() -> None:
 
     signal.signal(signal.SIGINT, ctrl_c_handler)
 
+    if not args.no_camera:
+        stop_video()
+
     # Ask for name and notes if not provided
     if args.name is not None and not args.name.strip():
         import readline
@@ -166,9 +172,6 @@ def main() -> None:
                 json.dump(metadata, f, indent=4)
         except KeyboardInterrupt:
             pass
-
-    if not args.no_camera:
-        stop_video()
 
     if args.notes is not None and not args.notes.strip():
         try:
@@ -180,11 +183,6 @@ def main() -> None:
         except KeyboardInterrupt:
             pass
 
-    stop_sync_proc = subprocess.run(["klog-sync", "start"])
-    if stop_sync_proc.returncode != 0:
-        logger.error("Failed to restart klog-sync: %s", stop_sync_proc.stderr)
-    else:
-        logger.debug("Resumed klog-sync")
     
 
     if not args.no_process:
@@ -201,8 +199,7 @@ def main() -> None:
             logger.debug("log file found: %s", uuid_log)
             moved_log = save_file(uuid_log, "kinfer_log.ndjson")
         else:
-            logger.error("No log file found! Exiting.")
-            sys.exit(1)
+            logger.error("No log file found!")
 
         if args.candump:
             candump_proc.terminate()
@@ -215,6 +212,17 @@ def main() -> None:
 
         except FileNotFoundError:
             logger.error("Kinfer file not found.")
+
+    stop_sync_proc = subprocess.run(["klog-sync", "start"])
+    if stop_sync_proc.returncode != 0:
+        logger.error("Failed to restart klog-sync: %s", stop_sync_proc.stderr)
+    else:
+        logger.debug("Resumed klog-sync")
+
+    trigger_file = run_dir / "run_complete"
+
+    subprocess.Popen(f"sleep 1 && touch {trigger_file}", shell=True, start_new_session=True)
+
 
 def save_file(file: Path, name: str | None = None) -> Path | None:
     if file.is_file():
@@ -299,8 +307,14 @@ def start_video() -> list[str] | None:
 
 
 def stop_video() -> None:
-    subprocess.run(["ssh", f"{user}@{host}", "stop_video"], check=False)
-    logger.info("Stopped video recording.")
+    logger.debug("Stopping video recording")
+
+    cmds = """
+    stop_video 2>&1 &
+    """
+    subprocess.Popen(["ssh", f"{user}@{host}", cmds], start_new_session=True)
+
+    logger.info("Stopped video recording")
 
 
 def ctrl_c_handler(signum: int, frame: FrameType | None) -> None:
