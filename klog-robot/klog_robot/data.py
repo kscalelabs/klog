@@ -206,12 +206,13 @@ def main() -> None:
             logger.debug("Stopped candump process")
             save_file(candump_path, "candump.log")
 
-        try:
-            save_file(kinfer_file)
-            logger.info("Saved kinfer file: %s", kinfer_file)
+        if kinfer_file is not None:
+            try:
+                save_file(kinfer_file)
+                logger.info("Saved kinfer file: %s", kinfer_file)
 
-        except FileNotFoundError:
-            logger.error("Kinfer file not found.")
+            except FileNotFoundError:
+                logger.error("Kinfer file not found.")
 
     stop_sync_proc = subprocess.run(["klog-sync", "start"])
     if stop_sync_proc.returncode != 0:
