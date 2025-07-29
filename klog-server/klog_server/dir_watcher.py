@@ -17,14 +17,14 @@ colorlogging.configure()
 LOG_DIR = Path("/mnt/klog1")
 
 @systemd_service("klog-server", "Klog Server Directory Watcher")
-def watch_dir():
+def main():
     event_handler = EventHandler(LOG_DIR)
 
     observer = Observer()
     observer.schedule(event_handler, str(LOG_DIR), recursive=True)
     observer.start()
 
-    print(f"Watching {LOG_DIR} for changes...")
+    logger.info("Watching %s for changes...", LOG_DIR)
 
     try:
         while True:
@@ -39,7 +39,7 @@ def watch_dir():
 
 class EventHandler(FileSystemEventHandler):
     last_processed = defaultdict(lambda: 0.0)
-    cooldown = 0.5  # seconds
+    cooldown = 3  # seconds
 
     def __init__(self, dir: Path):
         super().__init__()
@@ -55,7 +55,7 @@ class EventHandler(FileSystemEventHandler):
         run_dir = LOG_DIR / run_id
 
         if time.time() - self.last_processed[run_id] < self.cooldown * 2:
-            logger.info(f"Skipping processing for {run_id} as it was processed recently.")
+            logger.warning(f"Skipping processing for {run_id} as it was processed recently.")
             return
         
         time.sleep(1)
@@ -72,10 +72,6 @@ class EventHandler(FileSystemEventHandler):
         except PermissionError:
             logger.error(f"Permission denied while accessing {run_dir}.")
             return
-
-    def on_created(self, event):
-        logger.debug(f"File created: {event.src_path}")
-        self.poll(event)
 
     def on_closed(self, event):
         logger.debug(f"File closed: {event.src_path}")

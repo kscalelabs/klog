@@ -33,7 +33,7 @@ dev = [
 ]
 
 [project.scripts]
-klog-server = "klog_server.dir_watcher:watch_dir"
+klog-server = "klog_server.dir_watcher:main"
 klog-postprocess = "klog_server.make_rerun:main"
 
 [tool.pytest.ini_options]

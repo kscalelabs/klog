@@ -1,6 +1,7 @@
 import subprocess
 from pathlib import Path
 import shutil
+import sys
 import logging
 import inspect
 
@@ -26,8 +27,24 @@ class SystemdService:
         self.func = func
         self.service_name = service_name
         self.description = description or service_name
+        self.commands = {
+                "start": self.start,
+                "restart": self.restart,
+                "stop": self.stop,
+                "status": self.status,
+                "enable": self.enable,
+                "disable": self.disable,
+                "install": self.install_service,
+                "uninstall": self.uninstall_service,
+            }
 
     def __call__(self, *args, **kwargs):
+        if len(sys.argv) > 1:
+            if sys.argv[1] in self.commands:
+                return self.commands[sys.argv[1]]()
+            else:
+                return self.func(*args, **kwargs)
+
         return self.func(*args, **kwargs)
 
     def start(self):
@@ -40,7 +57,9 @@ class SystemdService:
         proc = subprocess.run(["systemctl", "--user", "stop", self.service_name])
 
     def status(self):
-        proc = subprocess.run(["systemctl", "--user", "stop", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "status", self.service_name])
+        #print(proc.stdout)
+        #print(proc.stderr)
 
     def enable(self):
         proc = subprocess.run(["systemctl", "--user", "enable", self.service_name])
@@ -61,7 +80,7 @@ class SystemdService:
         user_systemd = Path.home() / ".config/systemd/user"
         user_systemd.mkdir(parents=True, exist_ok=True)
 
-        unit_file = user_systemd / "klog-sync.service"
+        unit_file = user_systemd / f"{self.service_name}.service"
         unit_file.write_text(f"""
     [Unit]
     Description={self.description}
@@ -76,3 +95,14 @@ class SystemdService:
     """)
 
         subprocess.run(["systemctl", "--user", "daemon-reload"])
+
+    def uninstall_service(self):
+        user_systemd = Path.home() / ".config/systemd/user"
+        unit_file = user_systemd / f"{self.service_name}.service"
+
+        if unit_file.exists():
+            unit_file.unlink()
+            subprocess.run(["systemctl", "--user", "daemon-reload"])
+            logger.info(f"Uninstalled service {self.service_name}.")
+        else:
+            logger.warning(f"Service {self.service_name} is not installed.")

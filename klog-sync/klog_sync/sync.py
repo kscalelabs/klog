@@ -7,12 +7,17 @@ from pathlib import Path
 import logging
 import colorlogging
 import os
+from .systemd_utils import systemd_service
+from .config import load_config
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
 colorlogging.configure()
 
-def start_sync(cfg):
+@systemd_service("klog-sync", description="Klog sync daemon")
+def main():
+    cfg = load_config()
+
     src = Path(cfg["source_dir"]).expanduser().resolve()
     dst = f"rsync://{cfg['remote_user']}@{cfg['remote_host']}/{cfg['rsync_module']}"
 
@@ -71,3 +76,6 @@ class RsyncEventHandler(FileSystemEventHandler):
     def on_moved(self, event):
         self.sync(Path(event.src_path))
         self.sync(self.src)
+
+if __name__ == "__main__":
+    main()  

@@ -27,5 +27,4 @@ dev = [
 ]
 
 [project.scripts]
-klog-sync = "klog_sync.cli:main"
-klog-service = "klog_sync.service:sync_service"
+klog-sync = "klog_sync.sync:main"
