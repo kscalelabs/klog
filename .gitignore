@@ -27,3 +27,5 @@ shell.nix
 # Telemetry
 ssh-deploy
 ssh-robot
+.aider*
+.env

@@ -50,8 +50,10 @@ class RsyncEventHandler(FileSystemEventHandler):
             "rsync",
             "-av",
             "--compress",
-            "--checksum",
             "--verbose",
+            "--stats",
+            "--progress",
+            "--debug=all",
             "--relative",
             "--no-perms",
             "--chmod=Du=rwx,Dg=rwx,Do=rx,Fu=rw,Fg=rw,Fo=r",
@@ -63,10 +65,6 @@ class RsyncEventHandler(FileSystemEventHandler):
         logger.info("Done syncing. Exit code was %s", proc.returncode)
 
     def on_closed(self, event):
-        self.sync(Path(event.src_path))
-        self.sync(self.src)
-
-    def on_created(self, event):
         self.sync(Path(event.src_path))
         self.sync(self.src)
 

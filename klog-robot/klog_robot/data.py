@@ -136,7 +136,7 @@ def main() -> None:
             )
 
             for line in proc.stdout:
-                print(line, end="")
+                print(line, end="\r")
                 output_file.write(line)
 
         proc.wait()
@@ -310,10 +310,12 @@ def start_video() -> list[str] | None:
 def stop_video() -> None:
     logger.debug("Stopping video recording")
 
+    out_file = Path("/tmp/stop_video.log").open("w", encoding="utf-8")
+
     cmds = """
     stop_video 2>&1 &
     """
-    subprocess.Popen(["ssh", f"{user}@{host}", cmds], start_new_session=True)
+    subprocess.Popen(["ssh", f"{user}@{host}", cmds], start_new_session=True, stdout=out_file, text=True)
 
     logger.info("Stopped video recording")
 
