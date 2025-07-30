@@ -1,3 +1,9 @@
+# Currently supported simple config
+source_dir: "~/kinfer-logs"
+remote_host: "klog"
+remote_user: "data"
+rsync_module: "klog"
+
 # TODO support shit like this
 targets:
   data:

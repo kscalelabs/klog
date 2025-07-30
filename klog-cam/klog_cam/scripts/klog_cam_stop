@@ -1,17 +1,17 @@
 #!/bin/bash
 
-USAGE="usage: klog-cam-stop <UUID>"
+USAGE="usage: klog-cam stop <UUID>"
 
-if ! [ -f ~/.config/klog-cam.conf ]; then
-    echo "Camera configuration file not found. Please run 'klog-cam-config' or manually configure first."
+if ! [ -f ~/.config/klog-cam.yaml ]; then
+    echo "Camera configuration file not found. Please run 'klog-cam setup' or manually configure first."
     exit 1
 fi
 
-cams=($(yq '.cameras[]' ~/.config/klog-cam.yaml))
-log_path=$(yq '.log_path' ~/.config/klog-cam.yaml)
+cams=($(yq -r '.cameras[]' ~/.config/klog-cam.yaml))
+log_path=$(yq -r '.log_path' ~/.config/klog-cam.yaml)
 
 if [ -z "$cams" ]; then
-    echo "No cameras configured. Please add cameras using 'klog-cam-config'."
+    echo "No cameras configured. Please add cameras using 'klog-cam setup'."
     exit 1
 fi
 
@@ -50,8 +50,7 @@ for vid in "$log_path/$id/"*.mkv; do
     new_vid="${vid%.mkv}.mp4"
     vids+=("$vid")
     echo "$vid"
-    pv -p -e -r -f -w 60 "$vid" | \
-    ffmpeg -i pipe:0 \
+    ffmpeg -i "$vid" \
         -loglevel error \
         -c:v copy \
         -c:a copy \

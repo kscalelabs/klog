@@ -26,8 +26,7 @@ logger.setLevel(logging.DEBUG)
 
 pacific = timezone("America/Los_Angeles")
 
-user: str = "syndicate"
-host: str = "deploymentlaptop"
+cam_clients = ["syndicate@deploymentlaptop", "dpsh@klog-cam1"]
 
 KINFER_LOG_PATH = Path("/home/dpsh/kinfer-logs")
 
@@ -293,18 +292,19 @@ def delete_last_line(file: Path) -> None:
 
 
 def start_video() -> list[str] | None:
-    proc: subprocess.CompletedProcess[str] = subprocess.run(
-        ["ssh", f"{user}@{host}", f"start_video {run_id}"], capture_output=True, text=True, check=False
-    )
-    if proc.returncode == 0:
-        pids: list[str] = proc.stdout.strip().splitlines()
-        logger.info("Recording started at time %s with pids: %s", pacific.localize(datetime.now()), pids)
-        return pids
-    else:
-        logger.error("Failed to start recording.")
-        logger.error("stdout: %s", proc.stdout)
-        logger.error("stderr: %s", proc.stderr)
-        sys.exit(1)
+    for cam_client in cam_clients:
+        proc: subprocess.CompletedProcess[str] = subprocess.run(
+            ["ssh", f"{cam_client}", f"klog-cam start {run_id}"], capture_output=True, text=True, check=False
+        )
+        if proc.returncode == 0:
+            pids: list[str] = proc.stdout.strip().splitlines()
+            logger.info("Recording started on {cam_client.split('@')[1]} at time %s with pids: %s", pacific.localize(datetime.now()), pids)
+            return pids
+        else:
+            logger.error("Failed to start recording.")
+            logger.error("stdout: %s", proc.stdout)
+            logger.error("stderr: %s", proc.stderr)
+            sys.exit(1)
 
 
 def stop_video() -> None:
@@ -313,9 +313,10 @@ def stop_video() -> None:
     out_file = Path("/tmp/stop_video.log").open("w", encoding="utf-8")
 
     cmds = """
-    stop_video 2>&1 &
+    klog-cam stop 2>&1 &
     """
-    subprocess.Popen(["ssh", f"{user}@{host}", cmds], start_new_session=True, stdout=out_file, text=True)
+    for cam_client in cam_clients:
+        subprocess.Popen(["ssh", f"{cam_client}", cmds], start_new_session=True, stdout=out_file, text=True)
 
     logger.info("Stopped video recording")
 

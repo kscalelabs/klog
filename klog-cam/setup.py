@@ -8,10 +8,6 @@ import os
 from setuptools import find_packages, setup
 from setuptools.command.install import install
 
-# with open("README.md", "r", encoding="utf-8") as f:
-#     long_description: str = f.read()
-long_description: str = "placeholder"
-
 
 # with open("telemetry/requirements.txt", "r", encoding="utf-8") as f:
 #     requirements: list[str] = f.read().splitlines()
@@ -39,6 +35,7 @@ system_dependencies = [
     "yq",
     "rsync",
     "lsof",
+    "klog-sync",
 ]
 
 class CustomInstallCommand(install):
@@ -58,8 +55,6 @@ setup(
     description="Telemetry for kscale robots",
     author="AJ Williams",
     url="https://github.com/kscalelabs/telemetry",
-    long_description=long_description,
-    long_description_content_type="text/markdown",
     python_requires=">=3.11",
     install_requires=requirements,
     extras_require={"dev": requirements_dev},

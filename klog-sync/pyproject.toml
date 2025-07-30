@@ -16,7 +16,8 @@ urls = { Homepage = "https://github.com/kscalelabs/telemetry" }
 
 dependencies = [
   "watchdog",
-  "pyyaml"
+  "pyyaml",
+  "colorlogging",
 ]
 
 [project.optional-dependencies]

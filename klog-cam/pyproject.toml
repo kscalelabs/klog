@@ -9,14 +9,19 @@ description = "Camera system for klog"
 authors = [
   { name="AJ Williams" },
 ]
-long_description = "placeholder"
-long_description_content_type = "text/markdown"
 requires-python = ">=3.11"
 dependencies = [
 ]
 
+[tool.setuptools.package-data]
+"klog_cam" = ["scripts/*.sh"]
+
+
+[project.scripts]
+klog-cam = 'klog_cam:main.main'
+
 [project.urls]
-"Homepage" = "https://github.com/kscalelabs/telemetry"
+"Homepage" = "https://github.com/kscalelabs/klog"
 
 [project.optional-dependencies]
 dev = [
