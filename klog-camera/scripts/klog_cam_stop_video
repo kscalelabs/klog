@@ -1,14 +1,27 @@
 #!/bin/bash
 
-USAGE="usage: stop_video <UUID>"
+USAGE="usage: klog-cam-stop <UUID>"
 
-KBOT_LOG_PATH="/home/syndicate/kbot-logs"
+if ! [ -f ~/.config/klog-cam.conf ]; then
+    echo "Camera configuration file not found. Please run 'klog-cam-config' or manually configure first."
+    exit 1
+fi
 
-cam_blue='/dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_A250106000203841-video-index0' # front
-cam_red='/dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_A250411000405010-video-index0' # side
+cams=($(yq '.cameras[]' ~/.config/klog-cam.yaml))
+log_path=$(yq '.log_path' ~/.config/klog-cam.yaml)
+
+if [ -z "$cams" ]; then
+    echo "No cameras configured. Please add cameras using 'klog-cam-config'."
+    exit 1
+fi
+
+if [ -z "$log_path" ]; then
+    echo "No log path configured. Please set 'log_path' in ~/.config/klog-cam.conf."
+    exit 1
+fi
 
 # Get id from named processes
-name=$(ps -o args= $(lsof -t $cam_blue))
+name=$(ps -o args= $(lsof -t ${cams[0]}))
 if [[ $name =~ rec-.+_.+ ]]; then
     id=$(printf "$name" | awk '{print $1}' | awk -F'_' '{print $NF}')
     echo "stopping video from run: $id"
@@ -17,8 +30,9 @@ else
 fi
 
 # Kill processes
-kill -s SIGTERM $(lsof -t $cam_blue) 2>/dev/null
-kill -s SIGTERM $(lsof -t $cam_red) 2>/dev/null
+for cam in "${cams[@]}"; do
+    kill -s SIGTERM $(lsof -t "$cam") 2>/dev/null
+done
 
 # Only proceed if an id was found
 if [ -z "$id" ]; then
@@ -32,7 +46,7 @@ shopt -s nullglob # so it doesn't run if no mkv files
 
 pids=()
 vids=()
-for vid in "$KBOT_LOG_PATH/$id/"*.mkv; do
+for vid in "$log_path/$id/"*.mkv; do
     new_vid="${vid%.mkv}.mp4"
     vids+=("$vid")
     echo "$vid"
@@ -55,7 +69,7 @@ done
 
 if $all_success; then
     echo "All videos converted successfully."
-    rm "$KBOT_LOG_PATH/$id/"*.mkv
+    rm "$log_path/$id/"*.mkv
     exit_code=0
 else
     echo "Some videos failed to convert."
@@ -66,5 +80,5 @@ klog-sync start
 
 sleep 1
 
-touch "$KBOT_LOG_PATH/$id/video_done"
+touch "$log_path/$id/video_done"
 exit $exit_code

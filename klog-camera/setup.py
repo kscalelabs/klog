@@ -3,8 +3,10 @@
 """Setup script for the project."""
 
 import re
+import os
 
 from setuptools import find_packages, setup
+from setuptools.command.install import install
 
 # with open("README.md", "r", encoding="utf-8") as f:
 #     long_description: str = f.read()
@@ -31,6 +33,24 @@ requirements_dev = [
 
 version: str = "0.0.1"  # Placeholder version
 
+system_dependencies = [
+    "fzf",
+    "ffmpeg",
+    "yq",
+    "rsync",
+    "lsof",
+]
+
+class CustomInstallCommand(install):
+    def run(self):
+        # Custom install logic here
+        print("Running custom install steps...")
+        # Example: Check for a system dependency
+        for dep in system_dependencies:
+            if os.system(f"which {dep}") != 0:
+                print(f"Error: {dep} is required.")
+                raise Exception(f"Missing system dependency: {dep}")
+        install.run(self)
 
 setup(
     name="klog-camera",
@@ -44,10 +64,4 @@ setup(
     install_requires=requirements,
     extras_require={"dev": requirements_dev},
     packages=find_packages(),
-    entry_points={
-        "console_scripts": [
-            "klog-install=klog_camera.sync:install_service",
-            "klog-sync=klog_camera.sync:main",
-        ],
-    },
 )
