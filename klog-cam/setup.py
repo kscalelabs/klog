@@ -53,7 +53,7 @@ class CustomInstallCommand(install):
         install.run(self)
 
 setup(
-    name="klog-camera",
+    name="klog-cam",
     version=version,
     description="Telemetry for kscale robots",
     author="AJ Williams",
