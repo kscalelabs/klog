@@ -7,8 +7,8 @@ if ! [ -f ~/.config/klog-cam.yaml ]; then
     exit 1
 fi
 
-cams=($(yq -r '.cameras[]' ~/.config/klog-cam.yaml))
-log_path=$(yq -r '.log_path' ~/.config/klog-cam.yaml)
+cams=($(cat ~/.config/klog-cam.yaml | yq -r '.cameras[]'))
+log_path=$(cat ~/.config/klog-cam.yaml | yq -r '.log_path')
 
 if [ -z "$cams" ]; then
     echo "No cameras configured. Please add cameras using 'klog-cam setup'."
@@ -79,5 +79,5 @@ klog-sync start
 
 sleep 1
 
-touch "$log_path/$id/video_done"
+touch "$log_path/$id/.video_done"
 exit $exit_code

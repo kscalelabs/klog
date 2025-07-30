@@ -7,8 +7,8 @@ fi
 
 export DISPLAY=:0
 
-cams=($(yq -r '.cameras[]' ~/.config/klog-cam.yaml))
-log_path=$(yq -r '.log_path' ~/.config/klog-cam.yaml)
+cams=($(cat ~/.config/klog-cam.yaml | yq -r '.cameras[]'))
+log_path=$(cat ~/.config/klog-cam.yaml | yq -r '.log_path')
 
 for cam in "${cams[@]}"; do
     ls $cam

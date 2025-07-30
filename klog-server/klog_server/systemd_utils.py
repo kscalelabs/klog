@@ -36,6 +36,7 @@ class SystemdService:
                 "disable": self.disable,
                 "install": self.install_service,
                 "uninstall": self.uninstall_service,
+                "journal": self.journal,
             }
 
     def __call__(self, *args, **kwargs):
@@ -66,6 +67,9 @@ class SystemdService:
 
     def disable(self):
         proc = subprocess.run(["systemctl", "--user", "disable", self.service_name])
+
+    def journal(self):
+        proc = subprocess.run(["journalctl", "--user", "-fxeu", self.service_name])
 
     def install_service(self):
         exec_path = shutil.which(self.service_name)

@@ -23,6 +23,7 @@ from pytz import timezone
 # Set up logger for this module
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
+colorlogging.configure()
 
 pacific = timezone("America/Los_Angeles")
 
@@ -46,6 +47,9 @@ run_id: str = id_gen.generate()
 run_dir = Path(KINFER_LOG_PATH) / run_id
 
 def main() -> None:
+    logger.info("Starting kbot data collection script.")
+    logger.info("Run id: %s", run_id)
+
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--name", "-n", type=str, nargs="?", const="",
@@ -135,7 +139,7 @@ def main() -> None:
             )
 
             for line in proc.stdout:
-                print(line, end="\r")
+                print(line, end='')
                 output_file.write(line)
 
         proc.wait()
@@ -219,7 +223,7 @@ def main() -> None:
     else:
         logger.debug("Resumed klog-sync")
 
-    trigger_file = run_dir / "run_complete"
+    trigger_file = run_dir / ".run_complete"
 
     subprocess.Popen(f"sleep 1 && touch {trigger_file}", shell=True, start_new_session=True)
 
@@ -292,19 +296,25 @@ def delete_last_line(file: Path) -> None:
 
 
 def start_video() -> list[str] | None:
+    all_pids = []
     for cam_client in cam_clients:
         proc: subprocess.CompletedProcess[str] = subprocess.run(
             ["ssh", f"{cam_client}", f"klog-cam start {run_id}"], capture_output=True, text=True, check=False
         )
+
         if proc.returncode == 0:
-            pids: list[str] = proc.stdout.strip().splitlines()
-            logger.info("Recording started on {cam_client.split('@')[1]} at time %s with pids: %s", pacific.localize(datetime.now()), pids)
-            return pids
+            for pid in proc.stdout.strip().splitlines():
+                all_pids.append(pid)
+                logger.info(f"Recording started on {cam_client.split('@')[1]} at time %s with pids: %s",
+                        pacific.localize(datetime.now()), pid)
+
         else:
-            logger.error("Failed to start recording.")
+            logger.error("Failed to start recording on %s", cam_client.split('@')[1])
             logger.error("stdout: %s", proc.stdout)
             logger.error("stderr: %s", proc.stderr)
             sys.exit(1)
+
+    return all_pids
 
 
 def stop_video() -> None:
@@ -329,7 +339,4 @@ def ctrl_c_handler(signum: int, frame: FrameType | None) -> None:
 
 
 if __name__ == "__main__":
-    colorlogging.configure()
-    logger.info("Starting kbot data collection script.")
-    logger.info("Run id: %s", run_id)
     main()
