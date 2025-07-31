@@ -15,17 +15,25 @@ import numpy as np
 import numpy.typing as npt
 import rerun as rr
 from pytz import timezone, utc
+import zipfile
 
 from .utils import load_joint_names
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
+colorlogging.configure(
+    logger=logger,
+    remove_existing_handlers=True,
+    hide_if_not_interactive=False,
+    level=logging.DEBUG,
+)
 
 pacific = timezone("America/Los_Angeles")
 
 def make_rerun(run_dir: Path, robot: str) -> None:
     logger.debug("Rerun version: %s", rr.__version__)
+
+    run_dir = run_dir.resolve()
 
     if not run_dir.is_dir():
         logger.error("Run directory %s does not exist or is not a directory.", run_dir)
@@ -49,12 +57,31 @@ def make_rerun(run_dir: Path, robot: str) -> None:
 
     ## Rerun things
     logger.debug("Initializing rerun. Will save file to %s.", rrd_path)
-    rr.init("kbot-garage", recording_id=run_id[0:8])
+    rr.init("kbot-deployments", recording_id=run_id)
     rr.save(rrd_path)
+
+    run_info_path: Path = run_dir / "metadata.json"
+    run_info_text = run_info_path.read_text() if run_info_path.is_file() else "{}"
+    run_info = json.loads(run_info_text)
+    run_start_time: datetime = datetime.strptime(run_info["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
+
+    logger.debug("Logging run info from %s: %s", run_info_path, run_info_text)
+
+    rr.set_time("time", timestamp=run_start_time.timestamp())
+    rr.log("run_info", rr.TextDocument(run_info_text))
+
+    kinfer_files = list(run_dir.glob("*.kinfer"))
+
+    if len(kinfer_files) == 1:
+        kinfer_file: Path = kinfer_files[0]
+        joint_names: Sequence[str] = load_joint_names(kinfer_file)
+    else:
+        logger.warning("Expected exactly one kinfer file, found %d. Will use default joint names.", len(kinfer_files))
+        joint_names = None
 
     # Log data from kinfer log file
     logger.debug("Logging data into rerun")
-    log_file_data(log_path, load_joint_names(robot))
+    log_file_data(log_path, joint_names)
 
     log_path: Path = run_dir / "output.log"
     if log_path.is_file():
@@ -71,27 +98,34 @@ def make_rerun(run_dir: Path, robot: str) -> None:
     for vid_path in run_dir.glob("*.mp4"):
         log_video_data(vid_path)
 
+    script_path = Path(__file__).resolve()
+    project_src = script_path.parent
+    rbl_path = project_src / "assets" / "kbot-deployments.rbl"
+    rr.log_file_from_path(rbl_path)
 
     delete_triggers(run_dir)
 
     # Compact file
     logger.info("Compacting rerun file.")
-    subprocess.run(["rerun", "rrd", "compact", "--output", rrd_path, rrd_path], check=False)
+    subprocess.run(f"rerun rrd compact {str(rrd_path)} -o {str(rrd_path)}", check=True, shell=True)
 
     logger.info("Finished compacting. Rerun file is ready.")
 
-    zip_path: str = str(run_dir / f"{run_id}.zip")
-    logger.info("Zipping rerun file to %s", zip_path)
-    zip_list = [str(f) for f in run_dir.iterdir()]
-    subprocess.run(["zip", zip_path, *zip_list], check=True)
+    zip_path: Path = run_dir / f"{run_id}.zip"
+    logger.info("Zipping data to %s", zip_path)
+    with zipfile.ZipFile(zip_path, "w") as zip_file:
+        for f in run_dir.iterdir():
+            logger.debug("Adding %s to zip", f)
+            if f.is_file() and not f.suffix.endswith("zip"):
+                zip_file.write(str(f))
     logger.info("Zip file ready.")
 
 def delete_triggers(run_dir: Path) -> None:
-    if (run_dir / "run_completed").exists():
-        (run_dir / "run_completed").unlink()
+    if (run_dir / ".run_complete").exists():
+        (run_dir / ".run_complete").unlink()
 
-    if (run_dir / "video_done").exists():
-        (run_dir / "video_done").unlink()
+    if (run_dir / ".video_done").exists():
+        (run_dir / ".video_done").unlink()
 
 
 def get_timestamps(vid_path: Path) -> list[datetime]:
@@ -105,18 +139,16 @@ def get_timestamps(vid_path: Path) -> list[datetime]:
 
 def log_video_data(vid_path: Path) -> None:
     real_timestamps: list[datetime] = get_timestamps(vid_path)
-
     logger.info("Adding video: %s", vid_path)
-    cam_name: str = vid_path.stem
+    cam_entity_path: str = "video/" + vid_path.stem
     vid_asset: rr.AssetVideo = rr.AssetVideo(path=vid_path)
-    rr.log(cam_name, vid_asset, static=True)
+    rr.log(cam_entity_path, vid_asset, static=True)
 
     vid_timestamps_ns: npt.NDArray[np.int64] = vid_asset.read_frame_timestamps_nanos()
 
     for timestamp, frame_ns in zip(real_timestamps, vid_timestamps_ns):
-        logger.debug("Logging video frame at %s with timestamp %d ns", timestamp, frame_ns)
         rr.set_time("time", timestamp=timestamp)
-        rr.log(cam_name, rr.VideoFrameReference(nanoseconds=int(frame_ns)))
+        rr.log(cam_entity_path, rr.VideoFrameReference(nanoseconds=int(frame_ns)))
 
 def log_candump(candump_path: Path) -> None:
     logger.info("Logging CAN dump data from %s", candump_path)
@@ -139,7 +171,7 @@ def log_candump(candump_path: Path) -> None:
 
             rr.set_time("can_time", timestamp=timestamp)
 
-            rr.log("can/log", rr.TextLog(line, level="INFO"))
+            rr.log("logs/can", rr.TextLog(line, level="INFO"))
 
 
 def strip_color_codes(text: str) -> str:
@@ -167,10 +199,15 @@ def log_output(output_path: Path) -> None:
 
             rr.set_time("time", timestamp=dt.timestamp())
 
-            rr.log("firmware/log", rr.TextLog(line, level="INFO"))
+            rr.log("logs/firmware", rr.TextLog(line, level="INFO"))
 
 
-def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
+def log_file_data(log_path: Path, joint_names: Sequence[str] | None) -> None:
+    if joint_names is None:
+        joint_names = [f"joint_{i}" for i in range(20)]
+    else:
+        joint_names = ["_".join(name.split("_")[1:-1]) for name in joint_names]
+
     # Data from log file
     data_lines: list[dict[str, Any]] = []
     with open(log_path, "r") as f:
@@ -184,12 +221,11 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
 
     logger.debug("Loding stl")
 
-
     script_path = Path(__file__).resolve()
     project_src = script_path.parent
     stl_path = project_src / "assets" / "car.stl"
 
-    rr.log("sensors/quaternion", rr.Asset3D(path=stl_path), static=True)
+    rr.log("imu/quaternion", rr.Asset3D(path=stl_path), static=True)
 
     logger.debug("Attempting to log %d lines from %s", len(data_lines), log_path)
 
@@ -210,7 +246,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
             if key == "joint_angles":
                 for i, val in enumerate(value):
                     if i < len(joint_names):
-                        rr.log(f"joint/angles/{joint_names[i]}", rr.Scalars([float(val)]))
+                        rr.log(f"joints/{joint_names[i]}/real_pos", rr.Scalars([float(val)]))
 
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
@@ -218,7 +254,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
             elif key == "joint_vels":
                 for i, val in enumerate(value):
                     if i < len(joint_names):
-                        rr.log(f"joint/vels/{joint_names[i]}", rr.Scalars([float(val)]))
+                        rr.log(f"joints/{joint_names[i]}/real_vel", rr.Scalars([float(val)]))
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
@@ -226,42 +262,50 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
             elif key == "command":
                 for i, val in enumerate(value):
                     if i < len(joint_names):
-                        rr.log(f"command/{i}", rr.Scalars([float(val)]))
+                        rr.log(f"commands/{i}", rr.Scalars([float(val)]))
 
 
             elif key == "output":
                 for i, val in enumerate(value):
                     if i < len(joint_names):
-                        rr.log(f"policy_output/{joint_names[i]}", rr.Scalars([float(val)]))
+                        rr.log(f"joints/{joint_names[i]}/command_pos", rr.Scalars([float(val)]))
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
             elif key == "joint_amps":
                 for i, val in enumerate(value):
                     if i < len(joint_names):
-                        rr.log(f"motor_current/{joint_names[i]}", rr.Scalars([float(val)]))
+                        rr.log(f"joints/{joint_names[i]}/current", rr.Scalars([float(val)]))
+                    else:
+                        logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
+
+            elif key.startswith("joint_"):
+                prop_name = key.split("_", 1)[1]
+                for i, val in enumerate(value):
+                    if i < len(joint_names):
+                        rr.log(f"joints/{joint_names[i]}/{prop_name}", rr.Scalars([float(val)]))
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
             # Sensors
             elif key == "projected_g":
                 scalar_values = [float(v) for v in value]
-                rr.log("sensors/projected_g_comps", rr.Scalars(scalar_values))
-                rr.log("sensors/projected_g", rr.Arrows3D(vectors=[scalar_values]))
+                rr.log("imu/projected_g_comps", rr.Scalars(scalar_values))
+                rr.log("imu/projected_g", rr.Arrows3D(vectors=[scalar_values]))
             elif key == "accel":
                 scalar_values = [float(v) for v in value]
-                rr.log("sensors/accel_comps", rr.Scalars(scalar_values))
-                rr.log("sensors/accel", rr.Arrows3D(vectors=[scalar_values]))
+                rr.log("imu/accel_comps", rr.Scalars(scalar_values))
+                rr.log("imu/accel", rr.Arrows3D(vectors=[scalar_values]))
             elif key == "gyro":
                 scalar_values = [float(v) for v in value]
-                rr.log("sensors/gyro_comps", rr.Scalars(scalar_values))
-                rr.log("sensors/gyro", rr.Arrows3D(vectors=[scalar_values]))
+                rr.log("imu/gyro_comps", rr.Scalars(scalar_values))
+                rr.log("imu/gyro", rr.Arrows3D(vectors=[scalar_values]))
             elif key == "quaternion":
                 wxyz = [float(v) for v in value]
                 xyzw = [wxyz[1], wxyz[2], wxyz[3], wxyz[0]]
-                rr.log("sensors/quaternion", rr.Transform3D(rotation=rr.Quaternion(xyzw=xyzw)))
-                rr.log("sensors/quaternion", rr.Arrows3D(origins=[0,0,0], vectors=[0,0,1]))
-                rr.log(f"sensors/quat_comps (wxyz)", rr.Scalars(wxyz))
+                rr.log("imu/quaternion", rr.Transform3D(rotation=rr.Quaternion(xyzw=xyzw)))
+                rr.log("imu/quaternion", rr.Arrows3D(origins=[0,0,0], vectors=[0,0,1]))
+                rr.log(f"imu/quat_comps (wxyz)", rr.Scalars(wxyz))
 
             # Catch-all, everything else goes in sensors
             elif isinstance(value, (list, tuple)):
@@ -276,7 +320,6 @@ def log_file_data(log_path: Path, joint_names: Sequence[str]) -> None:
 
 
 def main():
-    colorlogging.configure()
     try:
         run_dir: Path = Path(sys.argv[1].strip())
     except IndexError:

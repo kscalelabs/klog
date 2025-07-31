@@ -6,7 +6,6 @@ import logging
 import inspect
 
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
 
 def systemd_service(service_name: str, description: str | None = None):
     """

@@ -11,8 +11,12 @@ from .systemd_utils import systemd_service
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
-colorlogging.configure()
+colorlogging.configure(
+    logger=logger,
+    remove_existing_handlers=True,
+    hide_if_not_interactive=False,
+    level=logging.DEBUG,
+)
 
 LOG_DIR = Path("/mnt/klog1")
 

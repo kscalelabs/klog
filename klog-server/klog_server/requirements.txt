@@ -9,3 +9,4 @@ numpy
 pytz
 trimesh
 pyyaml
+kinfer

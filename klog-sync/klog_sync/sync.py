@@ -10,9 +10,12 @@ import os
 from .systemd_utils import systemd_service
 from .config import load_config
 
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
-colorlogging.configure()
+logger = logging.getLogger("klog-sync")
+colorlogging.configure(
+        remove_existing_handlers=True,
+        hide_if_not_interactive=False,
+        level=logging.DEBUG,
+        )
 
 @systemd_service("klog-sync", description="Klog sync daemon")
 def main():
