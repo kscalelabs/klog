@@ -1,11 +1,5 @@
 # requirements.txt
 
-rerun-sdk
-urdfpy
 puid-py
 colorlogging
-kscale
-numpy
 pytz
-trimesh
-pyyaml

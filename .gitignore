@@ -22,6 +22,11 @@ dist/
 out*/
 shell.nix
 
+*.swp
+
 # Telemetry
-ssh-deploy
-ssh-robot
+.aider*
+.env
+
+deploy
+remotes.yaml

@@ -6,10 +6,12 @@ import logging
 from pathlib import Path
 from typing import Sequence, Tuple
 
-import yaml
 from kscale import K
 from kscale.web.gen.api import RobotURDFMetadataOutput
 from kscale.web.utils import get_robots_dir, should_refresh_file
+
+from kinfer.rust_bindings import PyModelMetadata
+import tarfile
 
 logger = logging.getLogger(__name__)
 
@@ -24,24 +26,14 @@ __all__ = [
 ]
 
 
-def load_joint_names(robot: str) -> Sequence[str]:
+def load_joint_names(kinfer_file: Path) -> Sequence[str]:
     """Return the ordered list of joint names for *robot*.
-
-    Expects a YAML file at `<package>/configs/{robot}.yaml`
-    with a top-level key `joint_names:`.
     """
-    cfg_file = CONFIG_PATH / f"{robot}.yaml"
-    if not cfg_file.is_file():
-        raise FileNotFoundError(f"No config file found: {cfg_file}")
-
-    with cfg_file.open("r") as f:
-        cfg: dict = yaml.safe_load(f)
-
-    names = cfg.get("joint_names")
-    if not names:
-        raise ValueError(f"`joint_names` missing or empty in {cfg_file}")
-
-    return list(names)
+    with tarfile.open(kinfer_file, 'r:gz') as tar:
+        metadata_file = tar.extractfile('metadata.json')
+        metadata_json = metadata_file.read().decode('utf-8')
+        metadata = json.loads(metadata_json)
+    return metadata['joint_names']
 
 
 async def download_robot_assets(class_name: str, *, cache: bool = True) -> Path:

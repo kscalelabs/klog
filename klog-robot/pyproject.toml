@@ -1,3 +1,31 @@
+[project]
+name = "klog-robot"
+version = "0.0.1"
+description = "Klog Robot Side"
+readme = "Readme.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }  # or omit/change if not using MIT
+authors = [
+  { name = "AJ Williams" }
+]
+
+dependencies = [
+    "puid-py==1.2.0",
+    "colorlogging==0.0.2",
+    "pytz==2025.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy",
+  "pytest",
+  "ruff"
+]
+
+[project.scripts]
+klog-deploy = "klog_robot.data:main"
+
+# Tools
 [tool.pytest.ini_options]
 
 addopts = "-rx -rf -x -q --full-trace"
@@ -67,3 +95,4 @@ combine-as-imports = true
 [tool.ruff.lint.pydocstyle]
 
 convention = "google"
+
