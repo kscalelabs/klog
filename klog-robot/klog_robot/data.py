@@ -27,7 +27,7 @@ colorlogging.configure()
 
 pacific = timezone("America/Los_Angeles")
 
-cam_clients = ["syndicate@deploymentlaptop", "dpsh@klog-cam1"]
+cam_clients = ["dpsh@klog-cam1", "dpsh@klog-cam2"]
 
 KINFER_LOG_PATH = Path("/home/dpsh/kinfer-logs")
 
@@ -306,6 +306,8 @@ def start_video() -> list[str] | None:
         proc: subprocess.CompletedProcess[str] = subprocess.run(
             ["ssh", f"{cam_client}", f"klog-cam start {run_id}"], capture_output=True, text=True, check=False
         )
+
+        print(proc.stdout)
 
         if proc.returncode == 0:
             for pid in proc.stdout.strip().splitlines():

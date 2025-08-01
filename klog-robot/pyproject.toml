@@ -10,9 +10,9 @@ authors = [
 ]
 
 dependencies = [
-    "puid-py",
-    "colorlogging",
-    "pytz",
+    "puid-py==1.2.0",
+    "colorlogging==0.0.2",
+    "pytz==2025.2",
 ]
 
 [project.optional-dependencies]

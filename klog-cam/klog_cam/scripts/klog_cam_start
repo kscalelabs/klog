@@ -20,22 +20,6 @@ if [ -z "$log_path" ]; then
     exit 1
 fi
 
-dir_size_max_gb=10  # Gigabytes
-disk_space_min_gb=5 # Gigabytes
-
-dir_size_bytes=$(du -sb "$log_path" | awk '{print $1}')
-dir_size_gb=$((dir_size_bytes / 1024 / 1024 / 1024))
-
-disk_free_kb=$(df -k / | tail -n 1 | awk '{print $4}')
-disk_free_gb=$((disk_free_kb / 1024 / 1024))
-
-while [[ "$dir_size_gb" -gt "$dir_size_max_gb" ]] || [[ "$disk_free_gb" -lt "$disk_space_min_gb" ]]; do
-  echo "Insufficient disk space or directory size exceeds limit. Consider deleting oldest recordings:"
-  oldest=$(ls -t "$log_path" | tail -n 5)
-  echo $oldest
-done
-
-
 # Pause syncing while recording
 klog-sync stop
 
@@ -63,21 +47,23 @@ else
     exit_code=0
 fi
 
-mkdir -p "$run_dir"
+for i in "${!cams[@]}"; do
+    if [ ! -e "${cams[$i]}" ]; then
+        echo "Camera device $cam not found. Please check your configuration."
+        exit 1
+    fi
+done
 
+mkdir -p "$run_dir"
 date +'%Y-%m-%d_%H-%M-%S' > "$run_dir/timestamp"
 
 for i in "${!cams[@]}"; do
     cam="${cams[$i]}"
-    if [ ! -e "$cam" ]; then
-        echo "Camera device $cam not found. Please check your configuration."
-        exit 1
-    fi
 
     out_name="$(hostname)-$i"
 
     exec -a "rec-${i}_${id}" ffmpeg -f v4l2 \
-        -loglevel error \
+        -loglevel verbose \
         -framerate 30 \
         -input_format mjpeg \
         -video_size 1920x1080 \
@@ -86,7 +72,7 @@ for i in "${!cams[@]}"; do
         -filter_complex \
             settb=1/1000,setpts=RTCTIME,mpdecimate,split[out][ts]\;[out]setpts=N/FRAME_RATE/TB[out] \
         -map [out] "$run_dir/$out_name.mkv" \
-        -map [ts] -f mkvtimestamp_v2 "$run_dir/$out_name.txt" -vsync 0 > /tmp/kbot-progress 2>&1 & pids[$i]=$!
+        -map [ts] -f mkvtimestamp_v2 "$run_dir/$out_name.txt" -vsync 0 > /tmp/video-logs$i 2>&1 & pids[$i]=$!
 done
 
 for pid in "${pids[@]}"; do

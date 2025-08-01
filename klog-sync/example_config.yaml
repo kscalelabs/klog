@@ -3,6 +3,8 @@ source_dir: "~/kinfer-logs"
 remote_host: "klog"
 remote_user: "data"
 rsync_module: "klog"
+max_dir_size: 10 # GB
+min_remaining_disk_space: 10 # GB
 
 # TODO support shit like this
 targets:

@@ -12,16 +12,16 @@ keywords = ["klog", "logging", "server"]
 
 dependencies = [
     "rerun-sdk==0.24.0",
-    "urdfpy",
-    "puid-py",
-    "colorlogging",
-    "kscale",
-    "numpy",
-    "pytz",
-    "trimesh",
-    "pyyaml",
-    "watchdog",
-    "kinfer",
+    "urdfpy==0.0.22",
+    "puid-py==1.2.0",
+    "colorlogging==0.0.2",
+    "kscale==0.3.17",
+    "numpy==2.3.2",
+    "pytz==2025.2",
+    "trimesh==4.7.1",
+    "pyyaml==6.0.2",
+    "watchdog==6.0.0",
+    "kinfer==0.5.5",
 ]
 
 [project.optional-dependencies]

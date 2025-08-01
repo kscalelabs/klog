@@ -4,8 +4,15 @@ import shutil
 import sys
 import logging
 import inspect
+import colorlogging
 
 logger = logging.getLogger(__name__)
+colorlogging.configure(
+    logger=logger,
+    remove_existing_handlers=True,
+    hide_if_not_interactive=False,
+    level=logging.DEBUG,
+)
 
 def systemd_service(service_name: str, description: str | None = None):
     """
@@ -78,6 +85,7 @@ class SystemdService:
             return
         else:
             exec_path = Path(exec_path).resolve()
+            env_path = exec_path.parent
 
         # create a systemd unit
         user_systemd = Path.home() / ".config/systemd/user"
@@ -90,6 +98,7 @@ class SystemdService:
     After=network.target
 
     [Service]
+    Environment=PATH={env_path}:$PATH
     ExecStart={exec_path}
     Restart=always
 

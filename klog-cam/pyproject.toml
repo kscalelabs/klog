@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,21 +7,17 @@ name = "klog-cam"
 version = "0.0.1"
 description = "Camera system for klog"
 authors = [
-  { name="AJ Williams" },
+    { name="AJ Williams" },
 ]
 requires-python = ">=3.11"
 dependencies = [
 ]
 
-[tool.setuptools.package-data]
-"klog_cam" = ["scripts/*.sh"]
-
-
 [project.scripts]
-klog-cam = 'klog_cam:main.main'
+klog-cam = "klog_cam.main:main"
 
 [project.urls]
-"Homepage" = "https://github.com/kscalelabs/klog"
+Homepage = "https://github.com/kscalelabs/klog"
 
 [project.optional-dependencies]
 dev = [
@@ -30,8 +26,11 @@ dev = [
     "ruff",
 ]
 
-[tool.setuptools]
-include-package-data = true
+[tool.setuptools.packages.find]
+where = ["."]
+
+[tool.setuptools.package-data]
+klog_cam = ["scripts/*.sh"]
 
 [tool.setuptools.data-files]
 "bin" = ["scripts/klog_cam_start", "scripts/klog_cam_stop", "scripts/klog_cam_preview", "scripts/klog_cam_config"]

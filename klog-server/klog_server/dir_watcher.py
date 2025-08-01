@@ -43,7 +43,7 @@ def main():
 
 class EventHandler(FileSystemEventHandler):
     last_processed = defaultdict(lambda: 0.0)
-    cooldown = 3  # seconds
+    cooldown = 5
 
     def __init__(self, dir: Path):
         super().__init__()
@@ -74,7 +74,7 @@ class EventHandler(FileSystemEventHandler):
                 logger.info(f"No kinfer_log.ndjson found in {run_dir}, skipping make_rerun.")
 
         except PermissionError:
-            logger.error(f"Permission denied while accessing {run_dir}.")
+            logger.error(f"Permission denied while accessing {run_dir}")
             return
 
     def on_closed(self, event):
