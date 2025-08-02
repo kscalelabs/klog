@@ -11,10 +11,12 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+    "paho.mqtt"
 ]
 
 [project.scripts]
-klog-cam = "klog_cam.main:main"
+klog-cam = "klog_cam.cli:main"
+klog-cam-service = "klog_cam.service:main"
 
 [project.urls]
 Homepage = "https://github.com/kscalelabs/klog"

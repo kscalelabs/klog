@@ -4,17 +4,18 @@
 import argparse
 import logging
 import os
-import shutil
 import signal
 import subprocess
+import time
 import sys
+import socket
 from datetime import datetime
 from pathlib import Path
 from types import FrameType
-from typing import TextIO
 import json
 from prompt_toolkit import prompt
-import time
+import paho.mqtt.client as mqtt
+import readline
 
 import colorlogging
 from puid import Chars, Puid
@@ -26,27 +27,38 @@ logger.setLevel(logging.DEBUG)
 colorlogging.configure()
 
 pacific = timezone("America/Los_Angeles")
-
-cam_clients = ["dpsh@klog-cam1", "dpsh@klog-cam2"]
-
 KINFER_LOG_PATH = Path("/home/dpsh/kinfer-logs")
-
-# NOTE: Some things need to be setup for this to work:
-#   - this machine (robot) needs to be able to ssh into the camera laptop
-#     without a password (have ssh keys setup)
-#   - 'start_video' and 'stop_video' need to be in the PATH on the camera laptop
-#   - KBOT_LOG_PATH/make_rerun.py must exist on the camera laptop
-
 
 # 1 in a trillion chance of uuid conflict if we do 1 million runs
 #   that's ~50 testing runs a day, every day for 50 years.
 #   y'know. just in case.
 id_gen: Puid = Puid(total=1e6, risk=1e15, chars=Chars.ALPHANUM_LOWER)
 run_id: str = id_gen.generate()
-
 run_dir = Path(KINFER_LOG_PATH) / run_id
 
+mqtt_host = "klog"
+mqtt_port = 1883
+
+hostname = socket.gethostname()
+client = mqtt.Client(client_id=hostname)
+
+# TODO fix
+client.will_set(
+    topic="graveyard",
+    payload=json.dumps({
+        "client": hostname, 
+        "timestamp": time.time()
+    }),
+    qos=1,
+    retain=True  # Keep the message so server sees it even if subscribing later
+)
+
+cameras: dict[str, bool] = {}
+
 def main() -> None:
+    client.connect(mqtt_host, mqtt_port, keepalive=60)
+    client.loop_start()
+
     logger.info("Starting kbot data collection script.")
     logger.info("Run id: %s", run_id)
 
@@ -78,7 +90,7 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    stop_klog_proc = subprocess.run(["klog-sync", "stop"])
+    stop_klog_proc = subprocess.run(["klog-sync", "stop"], check=True)
 
     run_dir.mkdir(parents=True, exist_ok=True)
     run_dir.chmod(0o775)
@@ -95,6 +107,11 @@ def main() -> None:
     for arg in args.cmd:
         if arg.endswith(".kinfer"):
             kinfer_file = Path(arg).resolve()
+            policy_name = kinfer_file.stem
+            break
+    else:
+        logger.warning("No kinfer file specified. Will be logged with unknown policy.")
+        kinfer_file = None
 
     # Passthrough user commmand, with environment set up and nice error handling
     env: dict[str, str] = os.environ.copy()
@@ -114,39 +131,40 @@ def main() -> None:
     except ValueError:
         pass
 
-    cmd_string = " ".join(args.cmd)
-
-    logger.debug("Running command: %s", cmd_string)
 
     output_log_path: Path = run_dir / "output.log"
 
+    if not args.no_camera:
+        start = time.time()
+        logger.debug("Waiting for cameras to be ready: %s", cameras)
+        while not all(cameras.values()) and time.time() - start < 5:
+            time.sleep(0.1)
+            logger.debug("Waiting for cameras to be ready: %s", cameras)
+        if not all(cameras.values()):
+            logger.error("Timed out while waiting for cameras:", cameras)
+
+    # saw slowdown when processing output with python, tee should be more performant
+    # can also pin tee to a different core if needed
+    cmd_string = " ".join(args.cmd) + f" | tee {str(output_log_path)}"
+
+    logger.debug("Writing metadata")
     metadata_file: Path = run_dir / "metadata.json"
     metadata = {
             "run_id": run_id,
             "timestamp": pacific.localize(datetime.now()).isoformat(),
             "command": cmd_string,
+            "policy": policy_name if kinfer_file is not None else "unknown",
             "name": args.name if args.name else "",
             "notes": args.notes if args.notes else ""
             }
 
     with open(metadata_file, "w") as f:
         json.dump(metadata, f, indent=4)
-
+    logger.debug("Running command: %s", cmd_string)
     try:
-        with open(output_log_path, "w", encoding="utf-8") as output_file:
-            proc: subprocess.Popen[str] = subprocess.Popen(
-                cmd_string, env=env, shell=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1
-            )
-
-            for line in proc.stdout:
-                line = line.encode('utf-8', 'ignore').decode('utf-8') #handles encoding
-                print(line, end="")
-                sys.stdout.flush() #flush buffer
-                output_file.write(line)
-                output_file.flush() #flush file
-
-                output_file.write(line)
-
+        proc: subprocess.Popen[str] = subprocess.Popen(
+            cmd_string, env=env, shell=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1
+        )
         proc.wait()
 
     except KeyboardInterrupt:
@@ -173,7 +191,6 @@ def main() -> None:
 
     # Ask for name and notes if not provided
     if args.name is not None and not args.name.strip():
-        import readline
         try:
             metadata["name"] = input("Name for this run: ")
             with open(metadata_file, "w") as f:
@@ -190,8 +207,6 @@ def main() -> None:
                 json.dump(metadata, f, indent=4)
         except KeyboardInterrupt:
             pass
-
-    
 
     if not args.no_process:
         # Send kinfer log
@@ -222,7 +237,7 @@ def main() -> None:
             except FileNotFoundError:
                 logger.error("Kinfer file not found.")
 
-    stop_sync_proc = subprocess.run(["klog-sync", "start"])
+    stop_sync_proc = subprocess.run(["klog-sync", "start"], check=True)
     if stop_sync_proc.returncode != 0:
         logger.error("Failed to restart klog-sync: %s", stop_sync_proc.stderr)
     else:
@@ -232,19 +247,33 @@ def main() -> None:
 
     subprocess.Popen(f"sleep 1 && touch {trigger_file}", shell=True, start_new_session=True)
 
+@client.connect_callback()
+def on_connect(client: mqtt.Client, userdata, flags, rc: int) -> None:
+    topics = [
+        ("logging/cameras/ack", 1),
+        ("logging/cameras/started", 1),
+    ]
+    if rc == 0:
+        logger.info("Connected to MQTT broker at %s:%d", client._host, client._port)
+        for topic in topics:
+            client.subscribe(topic)
+    else:
+        logger.error("Failed to connect to MQTT broker, return code %d", rc)
+        sys.exit(1)
+
+@client.message_callback()
+def on_message(client: mqtt.Client, userdata: None, msg: mqtt.MQTTMessage) -> None:
+    logger.info("Received message on %s: %s", msg.topic, msg.payload.decode())
+    msg_json = json.loads(msg.payload.decode())
+
+    if msg.topic == "logging/cameras/ack":
+        cameras[msg_json["client"]] = False
+
+    if msg.topic == "logging/cameras/started":
+        cameras[msg_json["client"]] = True
 
 def save_file(file: Path, name: str | None = None) -> Path | None:
     if file.is_file():
-        logger.debug("Saving file %s to %s", file, KINFER_LOG_PATH)
-
-        while free_space() < 5:
-            logger.warning("Not enough free space on disk: %d GB.", free_space())
-            delete_oldest()
-
-        while logdir_size() > 10:
-            logger.warning("Log directory size too large: %d GB.", logdir_size())
-            delete_oldest()
-
         logger.debug("Moving file %s to %s/%s", file, run_dir, name)
 
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -262,32 +291,6 @@ def save_file(file: Path, name: str | None = None) -> Path | None:
         logger.error("File %s not found.", file)
         return None
 
-def get_size(root_directory: Path) -> float:
-    size = sum(f.stat().st_size for f in root_directory.glob("**/*") if f.is_file())
-    return size / (8**10)
-
-
-def free_space() -> float:
-    free_space = shutil.disk_usage("/").free / (8**10)  # Get free space in GB
-    logger.debug("Free space on disk: %d GB", free_space)
-    return free_space
-
-
-def logdir_size() -> float:
-    logdir_size = get_size(KINFER_LOG_PATH)
-    logger.debug("Size of log dir: %s", logdir_size)
-    return logdir_size
-
-
-def delete_oldest() -> None:
-    # delete the oldest run directory in KINFER_LOG_PATH
-    run_dirs = sorted(KINFER_LOG_PATH.glob("*/"), key=lambda d: d.stat().st_mtime)
-    logger.warning("Ready to delete oldest run directory in %s: %s. Press enter to confirm.",
-                   KINFER_LOG_PATH, run_dirs[0])
-    input()
-    shutil.rmtree(run_dirs[0], ignore_errors=True)
-
-
 def delete_last_line(file: Path) -> None:
     with open(file, "r+", encoding="utf-8") as f:
         f.seek(0, os.SEEK_END)
@@ -301,41 +304,15 @@ def delete_last_line(file: Path) -> None:
 
 
 def start_video() -> list[str] | None:
-    all_pids = []
-    for cam_client in cam_clients:
-        proc: subprocess.CompletedProcess[str] = subprocess.run(
-            ["ssh", f"{cam_client}", f"klog-cam start {run_id}"], capture_output=True, text=True, check=False
-        )
-
-        print(proc.stdout)
-
-        if proc.returncode == 0:
-            for pid in proc.stdout.strip().splitlines():
-                all_pids.append(pid)
-                logger.info(f"Recording started on {cam_client.split('@')[1]} at time %s with pids: %s",
-                        pacific.localize(datetime.now()), pid)
-
-        else:
-            logger.error("Failed to start recording on %s", cam_client.split('@')[1])
-            logger.error("stdout: %s", proc.stdout)
-            logger.error("stderr: %s", proc.stderr)
-            sys.exit(1)
-
-    return all_pids
-
+    msg = {"run_id": run_id, "robot_name": "kbot"}
+    client.publish("logging/run/start", json.dumps(msg))
+    time.sleep(5)
+    logger.debug("cameras: %s", cameras)
+    
 
 def stop_video() -> None:
-    logger.debug("Stopping video recording")
-
-    out_file = Path("/tmp/stop_video.log").open("w", encoding="utf-8")
-
-    cmds = """
-    klog-cam stop 2>&1 &
-    """
-    for cam_client in cam_clients:
-        subprocess.Popen(["ssh", f"{cam_client}", cmds], start_new_session=True, stdout=out_file, text=True)
-
-    logger.info("Stopped video recording")
+    msg = {"run_id": run_id, "robot_name": "kbot"}
+    client.publish("logging/run/stop", json.dumps(msg))
 
 
 def ctrl_c_handler(signum: int, frame: FrameType | None) -> None:

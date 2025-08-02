@@ -1,6 +1,5 @@
 import subprocess
 from pathlib import Path
-import shutil
 import sys
 import logging
 import inspect
@@ -16,7 +15,7 @@ colorlogging.configure(
 
 def systemd_service(service_name: str, description: str | None = None):
     """
-    Decorator to create a systemd service for a function.
+    Decorator to create a systemd service helpers for a function.
     """
     def decorator(func):
         return SystemdService(func, service_name, description)
@@ -65,8 +64,6 @@ class SystemdService:
 
     def status(self):
         proc = subprocess.run(["systemctl", "--user", "status", self.service_name])
-        #print(proc.stdout)
-        #print(proc.stderr)
 
     def enable(self):
         proc = subprocess.run(["systemctl", "--user", "enable", self.service_name])
@@ -78,14 +75,8 @@ class SystemdService:
         proc = subprocess.run(["journalctl", "--user", "-fxeu", self.service_name])
 
     def install_service(self):
-        exec_path = shutil.which(self.service_name)
-
-        if exec_path is None:
-            logger.error(f"{self.service_name} command not found. Please ensure it is installed and in your PATH.")
-            return
-        else:
-            exec_path = Path(exec_path).resolve()
-            env_path = exec_path.parent
+        script_path = Path(inspect.getfile(self.func)).resolve()
+        env_path = Path(sys.executable).parent
 
         # create a systemd unit
         user_systemd = Path.home() / ".config/systemd/user"
@@ -99,7 +90,7 @@ class SystemdService:
 
     [Service]
     Environment=PATH={env_path}:$PATH
-    ExecStart={exec_path}
+    ExecStart={sys.executable} {script_path}
     Restart=always
 
     [Install]

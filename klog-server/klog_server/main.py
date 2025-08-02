@@ -8,6 +8,9 @@ import logging
 import colorlogging
 from collections import defaultdict
 from .systemd_utils import systemd_service
+import socket
+import paho.mqtt.client as mqtt
+import json
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -18,28 +21,47 @@ colorlogging.configure(
     level=logging.DEBUG,
 )
 
+# TODO please please pleas make this state manager better
+deployment = {}
+
 LOG_DIR = Path("/mnt/klog1")
 
-@systemd_service("klog-server", "Klog Server Directory Watcher")
+BROKER_HOST = "klog"
+BROKER_PORT = 1883
+
+hostname = socket.gethostname()
+
+client = mqtt.Client(client_id=hostname)
+
+@systemd_service("klog-server", "Klog Server Service")
 def main():
-    event_handler = EventHandler(LOG_DIR)
+    client.connect(BROKER_HOST, BROKER_PORT, keepalive=60)
+    client.subscribe("#", 1) # Subscribe to all topics for debugging
 
-    observer = Observer()
-    observer.schedule(event_handler, str(LOG_DIR), recursive=True)
-    observer.start()
+@client.connect_callback()
+def on_connect(client, userdata, flags, rc):
+    if rc == 0:
+        logger.info("Connected to MQTT broker at %s:%d", BROKER_HOST, BROKER_PORT)
+    else:
+        logger.error("Failed to connect to MQTT broker, return code %d", rc)
 
-    logger.info("Watching %s for changes...", LOG_DIR)
+@client.message_callback()
+def on_message(client, userdata, msg: mqtt.MQTTMessage):
+    logger.info("Received message on %s: %s", msg.topic, msg.payload.decode())
+    msg_json = json.loads(msg.payload.decode())
+    if msg.topic == "logging/run/start":
+        logger.debug("Run started: %s", msg.payload.decode())
+        run_id = msg_json["run_id"]
+        deployment["run_id"] = run_id
+        deployment["status"] = "running"
 
-    try:
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        observer.stop()
-        observer.join()
-        sys.exit(0)
-    finally:
-        observer.stop()
-        observer.join()
+    elif msg.topic == "graveyard"
+        logger.debug("somebody dead: %s", msg.payload.decode())
+        list(deployments.items())[-1]
+
+    elif msg.topic == "logging/run/stop":
+        logger.debug("Run ended: %s", msg.payload.decode())
+        deployment["status"] = "ended"
 
 class EventHandler(FileSystemEventHandler):
     last_processed = defaultdict(lambda: 0.0)
