@@ -70,9 +70,9 @@ for i in "${!cams[@]}"; do
         -i "$cam" \
         -preset ultrafast \
         -filter_complex \
-            settb=1/1000,setpts=RTCTIME,mpdecimate,split[out][ts]\;[out]setpts=N/FRAME_RATE/TB[out] \
+            settb=1/1000,setpts=RTCTIME,split[out][ts] \
         -map [out] "$run_dir/$out_name.mkv" \
-        -map [ts] -f mkvtimestamp_v2 "$run_dir/$out_name.txt" -vsync 0 > /tmp/video-logs$i 2>&1 & pids[$i]=$!
+        -map [ts] -f mkvtimestamp_v2 "$run_dir/$out_name.txt" -fps_mode:v passthrough > /tmp/video-logs$i 2>&1 & pids[$i]=$!
 done
 
 for pid in "${pids[@]}"; do

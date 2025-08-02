@@ -235,20 +235,11 @@ def main() -> None:
 
 def save_file(file: Path, name: str | None = None) -> Path | None:
     if file.is_file():
-        logger.debug("Saving file %s to %s", file, KINFER_LOG_PATH)
-
-        while free_space() < 5:
-            logger.warning("Not enough free space on disk: %d GB.", free_space())
-            delete_oldest()
-
-        while logdir_size() > 10:
-            logger.warning("Log directory size too large: %d GB.", logdir_size())
-            delete_oldest()
-
-        logger.debug("Moving file %s to %s/%s", file, run_dir, name)
 
         run_dir.mkdir(parents=True, exist_ok=True)
         dest = Path(run_dir / (name if name else file.name))
+
+        logger.debug("Moving file %s to %s/%s", file, run_dir, name)
 
         try:
             dest.write_bytes(file.read_bytes())
