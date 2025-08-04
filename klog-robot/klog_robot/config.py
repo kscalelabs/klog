@@ -22,23 +22,19 @@ def load_config():
     with open(config_path, 'r') as f:
         config = yaml.safe_load(f)
 
-    required_keys = ["source_dir", "remote_host", "remote_user", "rsync_module"]
-    for key in required_keys:
-        if key not in config:
-            print(f"Missing required configuration key: {key}")
-            sys.exit(1)
-
-    #                        GB                 GB
-    optional_keys = ["max_dir_size", "min_remaining_disk_space"]
-    for key in optional_keys:
-        if key not in config:
-            config[key] = None  # Set default value if not present
-
-    config["source_dir"] = Path(config["source_dir"]).expanduser().resolve()
-    if not config["source_dir"].is_dir():
-        print(f"Source directory does not exist: {config['source_dir']}. Creating it ...", end ='')
-        config["source_dir"].mkdir(parents=True, exist_ok=True)
-        print(" done.")
+    required_keys = ["log_dir", "mqtt_host", "mqtt_port"]
+    missing_keys = [k for k in required_keys if k not in config]
+    if missing_keys:
+        print(f"Error: Missing required config keys: {', '.join(missing_keys)}")
         sys.exit(1)
+
+    config["log_dir"] = Path(config["log_dir"]).expanduser().resolve()
+    if not config["log_dir"].is_dir():
+        print(f"Log directory does not exist: {config['log_dir']}. Creating it ...", end ='')
+        try:
+            config["log_dir"].mkdir(parents=True, exist_ok=True)
+        except Exception as e:
+            print(f" FAILED!\n{e}")
+            sys.exit(1)
 
     return config

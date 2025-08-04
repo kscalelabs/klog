@@ -24,7 +24,7 @@ dev = [
 ]
 
 [project.scripts]
-klog-deploy = "klog_robot.data:main"
+klog-deploy = "klog_robot.cli:main"
 
 # Tools
 [tool.pytest.ini_options]
