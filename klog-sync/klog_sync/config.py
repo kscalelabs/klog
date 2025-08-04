@@ -16,6 +16,7 @@ colorlogging.configure(
 def load_config():
     config_path = Path.home() / ".config/klog-sync.yaml"
 
+
     if not config_path.exists():
         print(f"configuration file not found at {config_path}.")
         sys.exit(1)
@@ -23,30 +24,33 @@ def load_config():
     with open(config_path, 'r') as f:
         user_config = yaml.safe_load(f)
 
-    # default values, None means required
-    total_gb = shutil.disk_usage("/").total / 1.0e9 # disk size
-    config = {"max_dir_size": total_gb, # GB
-              "min_remaining_disk_space": 1, # GB
-              "mqtt_port": 1883,
-              "mqtt_host": None,
-              "source_dir": None,
-              "remote_host": None,
-              "remote_user": None,
-              "rsync_module": None,
-             }
+    required_keys = ["source_dir", "remote_host", "remote_user", "rsync_module"]
+    missing_keys = [k for k in required_keys if k not in user_config]
+    if missing_keys:
+        print(f"Error: Missing required config keys: {', '.join(missing_keys)}")
+        sys.exit(1)
 
-    for key, value in user_config.items():
-        config[key] = value
-    for key, value in config.items():
-        if value is None:
-            print(f"Missing required configuration key: {key}")
+    user_config["source_dir"] = Path(user_config["source_dir"]).expanduser().resolve()
+    if not user_config["source_dir"].is_dir():
+        print(f"Source directory does not exist: {user_config['source_dir']}. Creating it ...", end ='')
+        try:
+            user_config["source_dir"].mkdir(parents=True, exist_ok=True)
+        except Exception as e:
+            print(f" FAILED!\n{e}")
             sys.exit(1)
 
-    config["source_dir"] = Path(config["source_dir"]).expanduser().resolve()
-    if not config["source_dir"].is_dir():
-        print(f"Source directory does not exist: {config['source_dir']}. Creating it ...", end ='')
-        config["source_dir"].mkdir(parents=True, exist_ok=True)
-        print(" done.")
-        sys.exit(1)
+    total_gb = shutil.disk_usage(user_config["source_dir"]).total / 1.0e9 # disk size
+    defaults = {"max_dir_size": total_gb, # GB
+                "min_remaining_disk_space": 1, # GB
+                "mqtt_port": 1883,
+               }
+
+    all_known_keys = required_keys + list(defaults.keys())
+    unknown_keys = [k for k in user_config if k not in all_known_keys]
+    if unknown_keys:
+        print(f"Warning: Unrecognized config keys: {', '.join(unknown_keys)}")
+    
+    config = {**defaults, **user_config}
+
 
     return config

@@ -62,25 +62,25 @@ class SystemdService:
         return self.func(*args, **kwargs)
 
     def start(self):
-        proc = subprocess.run(["systemctl", "--user", "start", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "start", self.service_name], check=True)
 
     def restart(self):
-        proc = subprocess.run(["systemctl", "--user", "restart", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "restart", self.service_name], check=True)
 
     def stop(self):
-        proc = subprocess.run(["systemctl", "--user", "stop", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "stop", self.service_name], check=True)
 
     def status(self):
-        proc = subprocess.run(["systemctl", "--user", "status", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "status", self.service_name], check=True)
 
     def enable(self):
-        proc = subprocess.run(["systemctl", "--user", "enable", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "enable", self.service_name], check=True)
 
     def disable(self):
-        proc = subprocess.run(["systemctl", "--user", "disable", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "disable", self.service_name], check=True)
 
     def journal(self):
-        proc = subprocess.run(["journalctl", "--user", "-fxeu", self.service_name])
+        proc = subprocess.run(["journalctl", "--user", "-fxeu", self.service_name], check=True)
 
     def install_service(self):
         script_path = Path(inspect.getfile(self.func)).resolve()
@@ -105,7 +105,7 @@ class SystemdService:
     WantedBy=default.target
     """)
 
-        subprocess.run(["systemctl", "--user", "daemon-reload"])
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
 
     def uninstall_service(self):
         user_systemd = Path.home() / ".config/systemd/user"

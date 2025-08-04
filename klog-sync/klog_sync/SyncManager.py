@@ -5,6 +5,8 @@ from pathlib import Path
 import logging
 import colorlogging
 import json
+import sys
+import threading
 
 logger = logging.getLogger(__name__)
 colorlogging.configure(
@@ -29,20 +31,28 @@ class SyncManager():
         self.max_dir_size: float = max_dir_size
         self.min_remaining_disk_space: float = min_remaining_disk_space
         self.sync_queue: dict[RunId, dict] = {}
-        self.syncing = True
+        self.syncing: threading.Event = threading.Event()
         self.rsync_proc = None
+        self.sync_thread = threading.Thread(target=self.sync_loop, daemon=True)
         
         self.scan_sync_statuses()
         self.sync()
 
-    def sync(self):
-        while self.syncing:
-            run_id = next(iter(self.sync_queue), None)
+    def sync_loop(self):
+        while True:
+            self.syncing.wait()
+            for run_id in list(self.sync_queue.keys()):
+                if run_id and self.ready_to_sync(run_id):
+                    self.sync_run(run_id)
+            time.sleep(1)
 
-            if run_id and self.ready_to_sync(run_id):
-                self.sync_run(run_id)
-            else:
-                time.sleep(1)
+    def pause(self):
+        self.syncing.clear()
+        if self.rsync_proc:
+            self.rsync_proc.terminate()
+
+    def sync(self):
+        self.syncing.set()
 
     def ready_to_sync(self, run_id: RunId) -> bool:
         run_dir: Path = self.log_dir / run_id
@@ -64,10 +74,6 @@ class SyncManager():
             logger.debug("Run %s is not ready to sync yet", run_id)
             return False
 
-    def pause(self):
-        if self.rsync_proc:
-            self.rsync_proc.terminate()
-        self.syncing = False
 
     def queue(self, run_id: RunId) -> None:
         if run_id not in self.sync_queue:
@@ -82,12 +88,16 @@ class SyncManager():
             if run_dir.is_dir():
                 run_id: RunId = run_dir.name
                 if (run_dir / ".sync_status").exists():
-                    run_sync_status = json.loads((run_dir / ".sync_status").read_text())
-                    if run_sync_status.get("status") != "completed":
-                        self.sync_queue[run_id] = run_sync_status
+                    try:
+                        run_sync_status = json.loads((run_dir / ".sync_status").read_text())
+                    except json.JSONDecodeError:
+                        logger.error("Failed to decode sync status for run %s", run_id)
+                        run_sync_status = {"status": "not_synced", "last_attempt": time.time()}
                 else:
                     run_sync_status = {"status": "not_synced"}
-                    self.sync_status[run_id] = run_sync_status
+
+                if run_sync_status.get("status") != "completed":
+                    self.sync_queue[run_id] = run_sync_status
 
     def sync_run(self, run_id: RunId) -> bool:
         src_dir: Path = self.log_dir / run_id
@@ -112,6 +122,7 @@ class SyncManager():
                 self.dst,
             ])
             return_code = self.rsync_proc.wait()
+
         finally:
             self.rsync_proc = None
 
@@ -119,39 +130,47 @@ class SyncManager():
             logger.info("Sucessfully synced run %s", run_id)
             del self.sync_queue[run_id]
             (src_dir / ".sync_status").write_text(json.dumps({"status": "completed", "last_attempt": time.time()}))
+            self.enforce_size_limits()
             return True
         elif not self.syncing:
             logger.warning("Sync paused")
             return False
         else:
             logger.error("Rsync failed with exit code %s", return_code)
+            self.sync_queue[run_id] = {"status": "failed", "last_attempt": time.time()}
+            (src_dir / ".sync_status").write_text(json.dumps(self.sync_queue[run_id]))
             return False
 
+    # TODO clean up
     def enforce_size_limits(self):
         while get_size(self.log_dir) > self.max_dir_size:
             logger.warning("Source directory size exceeds maximum limit (%s GB).", self.max_dir_size)
-            if not self.delete_oldest():
-                break
+            self.delete_oldest_or_exit()
 
         while free_space() < self.min_remaining_disk_space:
             logger.warning("Free disk space is below minimum limit (%s GB).", self.min_remaining_disk_space)
             if free_space() + get_size(self.log_dir) < self.min_remaining_disk_space:
-                logger.error("Not enough disk space will be freed by deletion of %s. Not trying.", self.log_dir)
-                break
-            if not self.delete_oldest():
-                logger.error("Failed to delete oldest item.")
-                break
+                logger.error("Not enough disk space will be freed by deletion of items in %s. "
+                             "Can't enforce size limits.", self.log_dir)
+                sys.exit(3)
 
-    def delete_oldest(self) -> bool:
+            self.delete_oldest_or_exit()
+
+    def delete_oldest_or_exit(self) -> bool:
+        """Delete the oldest directory in the log_dir that is not in the sync queue. Exits if fails."""
         run_dirs = sorted(self.log_dir.glob("*/"), key=lambda d: d.stat().st_ctime)
         candidates = [d for d in run_dirs if d.name not in self.sync_queue]
 
         if len(candidates) <= 1:
             logger.error("No old directories to delete in %s", self.log_dir)
-            return False
+            sys.exit(3)
 
         logger.warning("Deleting oldest item in %s: %s", self.log_dir, candidates[0])
-        shutil.rmtree(candidates[0])
+        try:
+            shutil.rmtree(candidates[0], ignore_errors=True)
+        except OSError as e:
+            logger.error("Failed to delete directory %s: %s", candidates[0], e)
+            sys.exit(3)
         return True
 
 def get_size(root_directory: Path) -> float:

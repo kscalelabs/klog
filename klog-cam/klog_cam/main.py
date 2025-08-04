@@ -7,6 +7,8 @@ import json
 import socket
 import sys
 import threading
+import time
+import signal
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -23,6 +25,7 @@ BROKER_HOST = "klog"
 BROKER_PORT = 1883
 TOPICS = [
         ("logging/run/start", 1),
+        ("logging/run/stop", 1),
         (f"logging/run/stop", 1),
     ]
 
@@ -43,6 +46,13 @@ def main():
     client.connect(BROKER_HOST, BROKER_PORT, keepalive=60)
     client.loop_start()
     register()
+    signal.signal(signal.SIGTERM, shutdown)
+    try:
+        while True:
+            time.sleep(5)
+    except KeyboardInterrupt:
+        logger.info("Received keyboard interrupt, shutting down...")
+        shutdown()
 
 def register():
     registration_msg = {
@@ -66,6 +76,12 @@ def register():
             logger.error("Failed to register with klog: %s", msg_json.get("failure_type"))
             sys.exit(1)
 
+def shutdown():
+    logger.info("Shutting down klog-cam")
+    stop_recording()
+    send_disconnect()
+    client.disconnect()
+
 def send_state(state: str, run_id: str):
     state_msg = {
         "device": hostname,
@@ -81,6 +97,14 @@ def send_online():
     }
     client.publish(f"device/{hostname}/status", json.dumps(online_msg), qos=1, retain=True)
 
+def send_disconnect():
+    disconnect_msg = {
+        "device": hostname,
+        "status": "offline",
+        "disconnect_type": "stopped"
+    }
+    client.publish(f"device/{hostname}/status", json.dumps(disconnect_msg), qos=1, retain=True)
+
 @client.message_callback()
 def on_message(client, userdata, msg: mqtt.MQTTMessage):
     logger.info("Received message on %s: %s", msg.topic, msg.payload.decode())
@@ -91,6 +115,7 @@ def on_message(client, userdata, msg: mqtt.MQTTMessage):
 
     elif msg.topic == f"device/{hostname}/registered":
         registered.event.set()
+        registered.msg = msg
 
     elif msg.topic == "logging/run/start":
         logger.debug("Recieved start command. Starting cameras for run_id: %s", msg_json["run_id"])
@@ -115,7 +140,6 @@ def on_connect(client, userdata, flags, rc):
             print(f"Subscribed to {topic} with QoS {qos}")
     else:
         logger.error("Failed to connect to MQTT broker, return code %d", rc)
-        sys.exit(1)
 
 if __name__ == "__main__":
     main()
