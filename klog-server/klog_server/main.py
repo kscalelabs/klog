@@ -59,14 +59,24 @@ def on_message(client, userdata, msg: mqtt.MQTTMessage):
         return
 
     if msg.topic == "logging/run/start":
-        state.start_run(device=msg_json.get("device"), run_id=msg_json.get("run_id"))
+        state.start_run(robot=msg_json.get("device"), run_id=msg_json.get("run_id"))
     elif msg.topic == "logging/run/stop":
-        state.stop_run(device=msg_json.get("device"), run_id=msg_json.get("run_id"))
-    elif msg.topic.startswith("device/register"):
-        state.register_device(dev_id=msg_json.get("device"), dev_type=KlogDeviceType(msg_json.get("type")), description=msg_json.get("info"))
-    elif msg.topic.startswith("device/status"):
-        # handle
-    elif msg.topic.startswith("logging/collection_state"):
-        # handle
-    elif msg.topic.startswith("logging/sync_state"):
-        # handle
+        state.stop_run(robot=msg_json.get("device"), run_id=msg_json.get("run_id"))
+    elif msg.topic == "device/register":
+        state.register_device(dev_id=msg_json.get("device"), dev_type=KlogDeviceType(msg_json.get("type")), description=msg_json.get("description"))
+    elif msg.topic.startswith("device/status/"):
+        state.update_status(name=msg_json.get("device"), status=msg_json.get("status"), disconnect_type=msg_json.get("disconnect_type"))
+    elif msg.topic.startswith("logging/collection_state/"):
+        state.update_collection_state(
+            name=msg_json.get("device"),
+            state=msg_json.get("collection_state"),
+            run_id=msg_json.get("run_id"),
+            failure_type=msg_json.get("failure_type")
+        )
+    elif msg.topic.startswith("logging/sync_state/"):
+        state.update_sync_state(
+            name=msg_json.get("device"),
+            state=msg_json.get("sync_state"),
+            run_id=msg_json.get("run_id"),
+            failure_type=msg_json.get("failure_type")
+        )
