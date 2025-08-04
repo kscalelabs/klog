@@ -13,36 +13,44 @@ colorlogging.configure(
     level=logging.DEBUG,
 )
 
+
 def systemd_service(service_name: str, description: str | None = None):
     """
     Decorator to create a systemd service helpers for a function.
     """
+
     def decorator(func):
         return SystemdService(func, service_name, description)
+
     return decorator
 
+
 class SystemdService:
-    def __init__(self, func: callable, service_name: str, description: str | None = None):
+    def __init__(
+        self, func: callable, service_name: str, description: str | None = None
+    ):
         sig = inspect.signature(func)
-        if any(param.kind in (param.POSITIONAL_OR_KEYWORD,
-                              param.POSITIONAL_ONLY,
-                              param.KEYWORD_ONLY) for param in sig.parameters.values()):
+        if any(
+            param.kind
+            in (param.POSITIONAL_OR_KEYWORD, param.POSITIONAL_ONLY, param.KEYWORD_ONLY)
+            for param in sig.parameters.values()
+        ):
             raise TypeError(f"Function {func.__name__} must not accept any arguments.")
 
         self.func = func
         self.service_name = service_name
         self.description = description or service_name
         self.commands = {
-                "start": self.start,
-                "restart": self.restart,
-                "stop": self.stop,
-                "status": self.status,
-                "enable": self.enable,
-                "disable": self.disable,
-                "install": self.install_service,
-                "uninstall": self.uninstall_service,
-                "journal": self.journal,
-            }
+            "start": self.start,
+            "restart": self.restart,
+            "stop": self.stop,
+            "status": self.status,
+            "enable": self.enable,
+            "disable": self.disable,
+            "install": self.install_service,
+            "uninstall": self.uninstall_service,
+            "journal": self.journal,
+        }
 
     def __call__(self, *args, **kwargs):
         if len(sys.argv) > 1:

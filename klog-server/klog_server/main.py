@@ -21,9 +21,6 @@ colorlogging.configure(
     level=logging.DEBUG,
 )
 
-# TODO please please pleas make this state manager better
-deployment = {}
-
 LOG_DIR = Path("/mnt/klog1")
 
 BROKER_HOST = "klog"
@@ -44,6 +41,7 @@ def on_connect(client, userdata, flags, rc):
         logger.info("Connected to MQTT broker at %s:%d", BROKER_HOST, BROKER_PORT)
     else:
         logger.error("Failed to connect to MQTT broker, return code %d", rc)
+        sys.exit(1)
 
 @client.message_callback()
 def on_message(client, userdata, msg: mqtt.MQTTMessage):
@@ -55,15 +53,12 @@ def on_message(client, userdata, msg: mqtt.MQTTMessage):
         deployment["run_id"] = run_id
         deployment["status"] = "running"
 
-    elif msg.topic == "graveyard"
-        logger.debug("somebody dead: %s", msg.payload.decode())
-        list(deployments.items())[-1]
 
     elif msg.topic == "logging/run/stop":
         logger.debug("Run ended: %s", msg.payload.decode())
         deployment["status"] = "ended"
 
-class EventHandler(FileSystemEventHandler):
+clss EventHandler(FileSystemEventHandler):
     last_processed = defaultdict(lambda: 0.0)
     cooldown = 5
 

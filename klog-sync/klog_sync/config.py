@@ -1,5 +1,6 @@
 import yaml
 from pathlib import Path
+import shutil
 import sys
 import logging
 import colorlogging
@@ -20,19 +21,26 @@ def load_config():
         sys.exit(1)
 
     with open(config_path, 'r') as f:
-        config = yaml.safe_load(f)
+        user_config = yaml.safe_load(f)
 
-    required_keys = ["source_dir", "remote_host", "remote_user", "rsync_module"]
-    for key in required_keys:
-        if key not in config:
+    # default values, None means required
+    total_gb = shutil.disk_usage("/").total / 1.0e9 # disk size
+    config = {"max_dir_size": total_gb, # GB
+              "min_remaining_disk_space": 1, # GB
+              "mqtt_port": 1883,
+              "mqtt_host": None,
+              "source_dir": None,
+              "remote_host": None,
+              "remote_user": None,
+              "rsync_module": None,
+             }
+
+    for key, value in user_config.items():
+        config[key] = value
+    for key, value in config.items():
+        if value is None:
             print(f"Missing required configuration key: {key}")
             sys.exit(1)
-
-    #                        GB                 GB
-    optional_keys = ["max_dir_size", "min_remaining_disk_space"]
-    for key in optional_keys:
-        if key not in config:
-            config[key] = None  # Set default value if not present
 
     config["source_dir"] = Path(config["source_dir"]).expanduser().resolve()
     if not config["source_dir"].is_dir():
