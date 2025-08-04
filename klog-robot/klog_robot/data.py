@@ -95,6 +95,10 @@ def main() -> None:
     for arg in args.cmd:
         if arg.endswith(".kinfer"):
             kinfer_file = Path(arg).resolve()
+            break
+    else:
+        logger.warning("No kinfer file specified. Will be logged with unknown policy.")
+        kinfer_file = None
 
     # Passthrough user commmand, with environment set up and nice error handling
     env: dict[str, str] = os.environ.copy()
@@ -114,7 +118,7 @@ def main() -> None:
     except ValueError:
         pass
 
-    cmd_string = " ".join(args.cmd)
+    cmd_string = " ".join(args.cmd) + f" | tee {str(run_dir / 'output.log')}"
 
     logger.debug("Running command: %s", cmd_string)
 
@@ -133,19 +137,9 @@ def main() -> None:
         json.dump(metadata, f, indent=4)
 
     try:
-        with open(output_log_path, "w", encoding="utf-8") as output_file:
-            proc: subprocess.Popen[str] = subprocess.Popen(
-                cmd_string, env=env, shell=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1
-            )
-
-            for line in proc.stdout:
-                line = line.encode('utf-8', 'ignore').decode('utf-8') #handles encoding
-                print(line, end="")
-                sys.stdout.flush() #flush buffer
-                output_file.write(line)
-                output_file.flush() #flush file
-
-                output_file.write(line)
+        proc: subprocess.Popen[str] = subprocess.Popen(
+            cmd_string, env=env, shell=True, text=True, bufsize=1
+        )
 
         proc.wait()
 
