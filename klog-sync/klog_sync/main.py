@@ -38,10 +38,7 @@ def main():
     src = Path(cfg["source_dir"]).expanduser().resolve()
     dst = f"rsync://{cfg['remote_user']}@{cfg['remote_host']}/{cfg['rsync_module']}"
     os.chdir(src)
-    
-    syncer.new(cfg["source_dir"], dst,
-                         cfg["max_dir_size"], cfg["min_remaining_disk_space"])
-    
+    syncer.new(cfg["source_dir"], dst, cfg["max_dir_size"], cfg["min_remaining_disk_space"])
     client.loop_forever()
 
 @client.message_callback()
@@ -52,6 +49,7 @@ def on_message(client, userdata, msg: mqtt.MQTTMessage):
     if msg.topic == "logging/run/start":
         logger.debug("Run started: %s", msg.payload.decode())
         syncer.pause()
+
     elif msg.topic == "logging/run/stop":
         logger.debug("Run stopped: %s", msg.payload.decode())
         syncer.queue(msg_json["run_id"])

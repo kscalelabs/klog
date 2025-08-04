@@ -30,15 +30,43 @@ class SyncManager():
         self.min_remaining_disk_space: float = min_remaining_disk_space
         self.sync_queue: dict[RunId, dict] = {}
         self.syncing = True
+        self.rsync_proc = None
         
         self.scan_sync_statuses()
+        self.sync()
 
     def sync(self):
-        for run_id in self.sync_queue.keys():
-            self.sync_run(run_id)
+        while self.syncing:
+            run_id = next(iter(self.sync_queue), None)
+
+            if run_id and self.ready_to_sync(run_id):
+                self.sync_run(run_id)
+            else:
+                time.sleep(1)
+
+    def ready_to_sync(self, run_id: RunId) -> bool:
+        run_dir: Path = self.log_dir / run_id
+
+        latest_mtime = 0.0
+        for p in run_dir.rglob("*"):
+            try:
+                mtime = p.stat().st_mtime
+                if mtime > latest_mtime:
+                    latest_mtime = mtime
+            except FileNotFoundError:
+                continue
+
+        if time.time() - latest_mtime > 10:
+            logger.debug("Run %s is ready to sync", run_id)
+            return True
+
+        else:
+            logger.debug("Run %s is not ready to sync yet", run_id)
+            return False
 
     def pause(self):
-        self.rsync_proc.terminate()
+        if self.rsync_proc:
+            self.rsync_proc.terminate()
         self.syncing = False
 
     def queue(self, run_id: RunId) -> None:
@@ -67,32 +95,36 @@ class SyncManager():
 
         logger.debug("Syncing %s to %s", src_dir, self.dst)
 
-        self.rsync_proc = subprocess.Popen([
-            "rsync",
-            "-av",
-            "--compress",
-            "--verbose",
-            "--stats",
-            "--progress",
-            "--debug=all",
-            "--no-perms",
-            "--chmod=Du=rwx,Dg=rwx,Do=rx,Fu=rw,Fg=rw,Fo=r",
-            "--skip-compress=jpg/jpeg/png/gif/mp4/mov/avi/flv/mkv/webm/gz/bz2",
-            "--exclude=.sync_status",
-            src_str,
-            self.dst,
-        ])
-        logger.debug("Done syncing. Exit code was %s", self.rsync_proc.returncode)
+        try:
+            self.rsync_proc = subprocess.Popen([
+                "rsync",
+                "-av",
+                "--compress",
+                "--verbose",
+                "--stats",
+                "--progress",
+                "--debug=all",
+                "--no-perms",
+                "--chmod=Du=rwx,Dg=rwx,Do=rx,Fu=rw,Fg=rw,Fo=r",
+                "--skip-compress=jpg/jpeg/png/gif/mp4/mov/avi/flv/mkv/webm/gz/bz2",
+                "--exclude=.sync_status",
+                src_str,
+                self.dst,
+            ])
+            return_code = self.rsync_proc.wait()
+        finally:
+            self.rsync_proc = None
 
-        if self.rsync_proc.returncode == 0:
-            # Save sync status & save to status file
-            logger.info("finished syncing run %s", run_id)
+        if return_code == 0:
+            logger.info("Sucessfully synced run %s", run_id)
             del self.sync_queue[run_id]
             (src_dir / ".sync_status").write_text(json.dumps({"status": "completed", "last_attempt": time.time()}))
             return True
-
+        elif not self.syncing:
+            logger.warning("Sync paused")
+            return False
         else:
-            logger.error("Rsync failed with exit code %s", self.rsync_proc.returncode)
+            logger.error("Rsync failed with exit code %s", return_code)
             return False
 
     def enforce_size_limits(self):
