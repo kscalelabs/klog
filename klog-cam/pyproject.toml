@@ -15,8 +15,8 @@ dependencies = [
 ]
 
 [project.scripts]
-klog-cam = "klog_cam.cli:main"
-klog-cam-service = "klog_cam.service:main"
+klog-cam-cli = "klog_cam.cli:main"
+klog-cam = "klog_cam.service:main"
 
 [project.urls]
 Homepage = "https://github.com/kscalelabs/klog"

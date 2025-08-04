@@ -12,6 +12,7 @@ colorlogging.configure(
     level=logging.DEBUG,
 )
 
+
 def main():
     if len(sys.argv) < 2:
         print(f"usage: {sys.argv[0]} <command>")
@@ -20,13 +21,15 @@ def main():
 
     command = sys.argv[1]
 
-    if command.startswith("rec"):
+    if command.startswith("rec") or command == "start":
         if len(sys.argv) != 3:
             print("usage: klog_cam start <run_id>")
             sys.exit(1)
+        logger.debug(f"Starting recording with run_id: {sys.argv[2]}")
         start_recording(sys.argv[2])
+        logger.debug(f"Started recording")
 
-    elif command.startswith("stop_rec"):
+    elif command.startswith("stop_rec") or command == "stop":
         stop_recording()
 
     elif command == "setup":
@@ -48,7 +51,6 @@ def main():
         print(f"Unknown command: {command}")
         print("Available commands: start, stop, setup, preview")
         sys.exit(1)
-
 
 
 if __name__ == "__main__":

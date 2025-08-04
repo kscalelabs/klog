@@ -5,7 +5,13 @@ import klog_cam.scripts
 import importlib.resources as pkg_resources
 import sys
 
-__all__ = ['start_recording', 'stop_recording', 'setup_camera', 'adjust_camera', 'preview_camera']
+__all__ = [
+    "start_recording",
+    "stop_recording",
+    "setup_camera",
+    "adjust_camera",
+    "preview_camera",
+]
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -15,6 +21,7 @@ colorlogging.configure(
     hide_if_not_interactive=False,
     level=logging.DEBUG,
 )
+
 
 def start_recording(run_id: str):
     with pkg_resources.path(klog_cam.scripts, "klog_cam_start") as script:
@@ -33,12 +40,14 @@ def stop_recording():
         except Exception:
             pass
 
+
 def setup_camera():
     with pkg_resources.path(klog_cam.scripts, "klog_cam_setup") as script:
         try:
             subprocess.run([script], check=True)
         except Exception:
             pass
+
 
 def adjust_camera(target_ip: str):
     with (
@@ -51,6 +60,7 @@ def adjust_camera(target_ip: str):
 
         preview_proc.terminate()
         preview_proc.wait()
+
 
 def preview_camera(target_ip: str):
     with pkg_resources.path(klog_cam.scripts, "klog_cam_preview") as script:
