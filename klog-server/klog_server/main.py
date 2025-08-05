@@ -10,6 +10,7 @@ import json
 from .config import load_config
 from .state import GlobalState, KlogDeviceType
 from .make_rerun import make_rerun
+from .mqtt_helpers import start_mqtt
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -32,9 +33,8 @@ state = GlobalState()
 
 @systemd_service("klog-server", "Klog Server Service")
 def main():
-    global LOG_DIR
     cfg = load_config()
-    LOG_DIR = cfg["log_dir"]
+    start_mqtt(client, cfg["mqtt_host"], cfg["mqtt_port"], keepalive=60)
     client.connect(cfg["mqtt_host"], cfg["mqtt_port"], keepalive=60)
     client.subscribe("#", 1) # Subscribe to all topics for debugging
     client.loop_forever()
@@ -79,15 +79,7 @@ def on_message(client, userdata, msg: mqtt.MQTTMessage):
             failure_type=msg_json.get("failure_type")
         )
 
-def send_all_ready(run_id: RunId):
-    msg = {
-        "run_id": run_id,
-        "all_ready": True,}
-    client.publish(
-        "logging/all_ready",
-        json.dumps(msg),
-        qos=1,
-    )
+
 
 def postprocess(run_id: RunId):
     logger.info(f"Postprocessing run {run_id}...")
