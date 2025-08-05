@@ -1,7 +1,6 @@
 #!/usr/bin/env python
 """Data collection wrapper for policy deployment."""
 
-import argparse
 import logging
 import os
 import signal
@@ -11,7 +10,6 @@ import sys
 import socket
 from datetime import datetime
 from pathlib import Path
-from types import FrameType
 import json
 from prompt_toolkit import prompt
 import paho.mqtt.client as mqtt
@@ -37,10 +35,8 @@ cfg = load_config()
 #   y'know. just in case.
 id_gen: Puid = Puid(total=1e6, risk=1e15, chars=Chars.ALPHANUM_LOWER)
 run_id: str = id_gen.generate()
-run_dir = cfg["log_dir"] / run_id
 
-mqtt_host = "klog"
-mqtt_port = 1883
+run_dir = cfg["log_dir"] / run_id
 
 all_ready = threading.Event()
 connected = threading.Event()
@@ -60,9 +56,10 @@ client.will_set(
 )
 
 def main(args) -> None:
-    client.connect(mqtt_host, mqtt_port, keepalive=60)
+    client.connect(cfg["mqtt_host"], cfg["mqtt_port"], keepalive=60)
     connected.wait()
     client.loop_start()
+    send_online()
 
     logger.debug("Starting kbot data collection script.")
     logger.info("Logging with run id: %s", run_id)
@@ -102,18 +99,9 @@ def main(args) -> None:
 
     output_log_path: Path = run_dir / "output.log"
 
-    if not args.no_camera:
-        start = time.time()
-        logger.debug("Waiting for cameras to be ready: %s", cameras)
-        while not all(cameras.values()) and time.time() - start < 5:
-            time.sleep(0.1)
-            logger.debug("Waiting for cameras to be ready: %s", cameras)
-        if not all(cameras.values()):
-            logger.error("Timed out while waiting for cameras:", cameras)
-
     # saw slowdown when processing output with python, tee should be more performant
     # can also pin tee to a different core if needed
-    cmd_string = " ".join(args.cmd) + f" | tee {str(output_log_path)}"
+    cmd_string = " ".join(args.cmd) + f" | tee {str(output_log_path)} | sed 's/$/\r/'"
 
     logger.debug("Writing metadata")
     metadata_file: Path = run_dir / "metadata.json"
@@ -207,6 +195,24 @@ def main(args) -> None:
 
         except FileNotFoundError:
             logger.error("Kinfer file not found.")
+
+    shutdown()
+
+def send_online() -> None:
+    msg = {"client": hostname, "status": "online", "timestamp": time.time()}
+    client.publish(f"devices/{hostname}/status", json.dumps(msg), retain=True)
+    logger.info("Sent online status to MQTT broker.")
+
+def shutdown() -> None:
+    """Clean up and exit."""
+    logger.info("Shutting down...")
+    send_stop()
+    msg = {"client": hostname, "status": "offline", "disconnect_type": "normal"}
+    client.publish(f"devices/{hostname}/status", json.dumps(msg))
+    client.loop_stop()
+    client.disconnect()
+    logger.info("Disconnected from MQTT broker.")
+    sys.exit(0)
 
 @client.connect_callback()
 def on_connect(client: mqtt.Client, userdata, flags, rc: int) -> None:
