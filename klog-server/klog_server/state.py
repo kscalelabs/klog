@@ -1,13 +1,10 @@
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Optional
+from typing import Optional, Callable
 from datetime import datetime as dt
 import time
 import logging
 import colorlogging
-import paho.mqtt.client as client
-from .main import send_all_ready
-from .main import postprocess
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -77,6 +74,12 @@ class Run:
 class GlobalState:
     runs: dict[RunId, Run] = field(default_factory=dict)
     devices: dict[DevId, KlogDevice] = field(default_factory=dict)
+    _send_all_ready_callback: Optional[Callable[[RunId], None]] = None
+    _postprocess_callback: Optional[Callable[[RunId], None]] = None
+
+    def set_callbacks(self, send_all_ready_cb: Callable[[RunId], None], postprocess_cb: Callable[[RunId], None]):
+        self._send_all_ready_callback = send_all_ready_cb
+        self._postprocess_callback = postprocess_cb
 
     def register_device(self, dev_id: DevId, dev_type_str: str, description: Optional[str] = None):
         dev_type: KlogDeviceType = KlogDeviceType(dev_type_str)
@@ -109,11 +112,14 @@ class GlobalState:
             d.collection_failure_type = failure_type
             d.last_update = time.time()
             logger.debug(f"[COLLECTION] {name} collection state updated to {state}.")
-            if run_id in self.runs.keys():
-                self.runs[run_id].all_collecting = all(state == CollectionState.collecting for dev in self.devices.values())
-                if self.runs[run_id].all_collecting:
-                    logger.info(f"[COLLECTION] All devices are collecting data.")
-                    send_all_ready(self.runs[run_id].run_id)
+            if run_id in self.runs:
+                run = self.runs[run_id]
+                participating_devices = [self.devices[dev_id] for dev_id in run.log_devices if dev_id in self.devices]
+                run.all_collecting = all(d.collection_state == CollectionState.collecting for d in participating_devices)
+                if run.all_collecting:
+                    logger.info(f"[COLLECTION] All devices are collecting data for run {run_id}.")
+                    if self._send_all_ready_callback:
+                        self._send_all_ready_callback(run_id)
             else:
                 logger.warning(f"[COLLECTION] Collection state update for unknown run id {run_id} for device {name}.")
         else:
@@ -127,14 +133,17 @@ class GlobalState:
             d.sync_failure_type = failure_type
             d.last_update = time.time()
             logger.debug(f"[SYNC] {name} sync state updated to {state}.")
-            if run_id in self.runs.keys():
-                self.runs[run_id].all_synced = all(state == SyncState.done for dev in self.devices.values())
-                if self.runs[run_id].all_synced:
-                    logger.info(f"[SYNC] All devices have synced data.")
+            if run_id in self.runs:
+                run = self.runs[run_id]
+                participating_devices = [self.devices[dev_id] for dev_id in run.log_devices if dev_id in self.devices]
+                run.all_synced = all(d.sync_state == SyncState.done for d in participating_devices)
+                if run.all_synced:
+                    logger.info(f"[SYNC] All devices have synced data for run {run_id}.")
                     # TODO implement plugin logic, postprocess per-device as you go
-                    self.runs[run_id].state = RunState.processing
-                    postprocess(run_id)
-                    self.runs[run_id].state = RunState.done
+                    run.state = RunState.processing
+                    if self._postprocess_callback:
+                        self._postprocess_callback(run_id)
+                    run.state = RunState.done
         else:
             logger.debug(f"[WARN] Sync state update for unknown device {name}")
 
