@@ -22,11 +22,12 @@ class SyncManager():
     def __init__(self):
         pass
 
-    def new(self, log_dir: Path, dst: str,
+    def new(self, src: Path, dst: str,
                  max_dir_size: float,
-                 min_remaining_disk_space: float):
+                 min_remaining_disk_space: float,
+                 sync_state_changed_callback: callable) -> None:
         # Setup params
-        self.log_dir: Path = Path(log_dir)
+        self.log_dir: Path = Path(src)
         self.dst: str = dst
         self.max_dir_size: float = max_dir_size
         self.min_remaining_disk_space: float = min_remaining_disk_space
@@ -34,6 +35,7 @@ class SyncManager():
         self.syncing: threading.Event = threading.Event()
         self.rsync_proc = None
         self.sync_thread = threading.Thread(target=self.sync_loop, daemon=True)
+        self.sync_state_changed_callback = sync_state_changed_callback
         
         self.scan_sync_statuses()
         self.sync()
@@ -104,6 +106,7 @@ class SyncManager():
         src_str: str = str(src_dir.resolve())
 
         logger.debug("Syncing %s to %s", src_dir, self.dst)
+        self.sync_state_changed_callback(run_id, "syncing")
 
         try:
             self.rsync_proc = subprocess.Popen([
@@ -124,22 +127,27 @@ class SyncManager():
             return_code = self.rsync_proc.wait()
 
         finally:
-            self.rsync_proc = None
+            return_code = None
 
-        if return_code == 0:
-            logger.info("Sucessfully synced run %s", run_id)
-            del self.sync_queue[run_id]
-            (src_dir / ".sync_status").write_text(json.dumps({"status": "completed", "last_attempt": time.time()}))
-            self.enforce_size_limits()
-            return True
-        elif not self.syncing:
-            logger.warning("Sync paused")
-            return False
-        else:
-            logger.error("Rsync failed with exit code %s", return_code)
-            self.sync_queue[run_id] = {"status": "failed", "last_attempt": time.time()}
-            (src_dir / ".sync_status").write_text(json.dumps(self.sync_queue[run_id]))
-            return False
+            if return_code == 0:
+                logger.info("Sucessfully synced run %s", run_id)
+                del self.sync_queue[run_id]
+                (src_dir / ".sync_status").write_text(json.dumps({"status": "completed", "last_attempt": time.time()}))
+                self.enforce_size_limits()
+                self.sync_state_changed_callback(run_id, "done")
+                return True
+
+            elif not self.syncing:
+                logger.warning("Sync paused")
+                self.sync_state_changed_callback(run_id, "paused")
+                return False
+
+            else:
+                logger.error("Rsync failed with exit code %s", return_code)
+                self.sync_queue[run_id] = {"status": "failed", "last_attempt": time.time()}
+                (src_dir / ".sync_status").write_text(json.dumps(self.sync_queue[run_id]))
+                self.sync_state_changed_callback(run_id, "failed", failure_type=f"rsync_error: {return_code}")
+                return False
 
     # TODO clean up
     def enforce_size_limits(self):

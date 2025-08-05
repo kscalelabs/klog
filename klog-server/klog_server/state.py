@@ -3,7 +3,20 @@ from enum import Enum
 from typing import Optional
 from datetime import datetime as dt
 import time
+import logging
+import colorlogging
+import paho.mqtt.client as client
+from .main import send_all_ready
+from .main import postprocess
 
+# Set up logger for this module
+logger = logging.getLogger(__name__)
+colorlogging.configure(
+    logger=logger,
+    remove_existing_handlers=True,
+    hide_if_not_interactive=False,
+    level=logging.DEBUG,
+)
 
 RunId = str
 RobotId = str
@@ -51,33 +64,29 @@ class RunState(Enum):
     done = "done"
 
 @dataclass
-class RegisterRequest:
-    name: DevId
-    device_type: KlogDeviceType
-    description: Optional[str] = None
-
-@dataclass
 class Run:
     run_id: RunId
     state: RunState
     robot: RobotId
     start_time: dt
-    log_devices: list[KlogDevice]
+    log_devices: list[DevId]
+    all_collecting: bool = False
+    all_synced: bool = False
 
 @dataclass
 class GlobalState:
     runs: dict[RunId, Run] = field(default_factory=dict)
     devices: dict[DevId, KlogDevice] = field(default_factory=dict)
-    current_run_id: Optional[RunId] = None
 
-    def register_device(self, dev_id: DevId, dev_type: KlogDeviceType, description: Optional[str] = None):
+    def register_device(self, dev_id: DevId, dev_type_str: str, description: Optional[str] = None):
+        dev_type: KlogDeviceType = KlogDeviceType(dev_type_str)
         self.devices[dev_id] = KlogDevice(
                 dev_id=dev_id,
                 description=description,
                 dev_type=dev_type,
                 online=True,
                 )
-        print(f"[REGISTER] Registered device {dev_id} of type {dev_type.value}.")
+        logger.info(f"[REGISTER] Registered device {dev_id} of type {dev_type.value}.")
 
     def update_status(self, name, status, disconnect_type=None):
         if name in self.devices:
@@ -85,9 +94,12 @@ class GlobalState:
             d.online = (status == "online")
             d.disconnect_type = disconnect_type
             d.last_update = time.time()
-            print(f"[STATUS] {name} is now {status}.")
+            if disconnect_type and disconnect_type != "normal":
+                logger.warning(f"[STATUS] Device {name} disconnected unexpectedly: {disconnect_type}")
+            else:
+                logger.debug(f"[STATUS] Status of {name} changed to {status}.")
         else:
-            print(f"[WARN] Status update for unknown device {name}")
+            logger.debug(f"[STATUS] Status update for unknown device {name}")
 
     def update_collection_state(self, name, state, run_id, failure_type=None):
         d = self.devices.get(name)
@@ -96,8 +108,16 @@ class GlobalState:
             d.collection_run = run_id
             d.collection_failure_type = failure_type
             d.last_update = time.time()
+            logger.debug(f"[COLLECTION] {name} collection state updated to {state}.")
+            if run_id in self.runs.keys():
+                self.runs[run_id].all_collecting = all(state == CollectionState.collecting for dev in self.devices.values())
+                if self.runs[run_id].all_collecting:
+                    logger.info(f"[COLLECTION] All devices are collecting data.")
+                    send_all_ready(self.runs[run_id].run_id)
+            else:
+                logger.warning(f"[COLLECTION] Collection state update for unknown run id {run_id} for device {name}.")
         else:
-            print(f"[WARN] Collection state update for unknown device {name}")
+            logger.warning(f"[WARN] Collection state update for unregistered device {name}")
 
     def update_sync_state(self, name, state, run_id, failure_type=None):
         d = self.devices.get(name)
@@ -106,15 +126,20 @@ class GlobalState:
             d.sync_run = run_id
             d.sync_failure_type = failure_type
             d.last_update = time.time()
+            logger.debug(f"[SYNC] {name} sync state updated to {state}.")
+            if run_id in self.runs.keys():
+                self.runs[run_id].all_synced = all(state == SyncState.done for dev in self.devices.values())
+                if self.runs[run_id].all_synced:
+                    logger.info(f"[SYNC] All devices have synced data.")
+                    # TODO implement plugin logic, postprocess per-device as you go
+                    self.runs[run_id].state = RunState.processing
+                    postprocess(run_id)
+                    self.runs[run_id].state = RunState.done
         else:
-            print(f"[WARN] Sync state update for unknown device {name}")
+            logger.debug(f"[WARN] Sync state update for unknown device {name}")
 
     def start_run(self, run_id: RunId, robot: RobotId):
-        if run_id in self.runs:
-            print(f"[WARN] Run {run_id} already started.")
-            return
-
-        online_devices = [dev for dev in self.devices.values() if dev.online]
+        online_devices = [dev_name for dev_name, dev in self.devices.items() if dev.online]
         self.runs[run_id] = Run(
             run_id=run_id,
             state=RunState.running,
@@ -122,28 +147,11 @@ class GlobalState:
             start_time=dt.now(),
             log_devices=online_devices
         )
-        self.current_run_id = run_id
-        print(f"[RUN] Started run {run_id}")
+        logger.info(f"[RUN] Started run {run_id}")
 
     def stop_run(self, run_id: RunId, robot: RobotId):
-        print(f"[RUN] Stopping run {run_id}")
+        logger.info(f"[RUN] Stopping run {run_id}")
         if run_id in self.runs:
             self.runs[run_id].state = RunState.syncing
-            if self.current_run_id == run_id:
-                self.current_run_id = None
         else:
-            print(f"[WARN] Stop run for unknown run id {run_id}")
-
-    def all_ready(self):
-        if not self.current_run_id:
-            return False
-        
-        current_run = self.runs.get(self.current_run_id)
-        if not current_run:
-            return False
-
-        return all(
-            d.collection_state == CollectionState.collecting and d.collection_run == self.current_run_id
-            for d in current_run.log_devices
-        )
-
+            logger.info(f"[WARN] Stop run for unknown run id {run_id}")

@@ -1,20 +1,15 @@
-import time
 import sys
-from watchdog.observers import Observer
-from watchdog.events import FileSystemEventHandler
 from pathlib import Path
 from .make_rerun import make_rerun
 import logging
 import colorlogging
-from collections import defaultdict
 from .systemd_utils import systemd_service
 import socket
 import paho.mqtt.client as mqtt
 import json
 from .config import load_config
-from dataclasses import dataclass
-from datetime import datetime as dt
-from state import GlobalState, KlogDeviceType
+from .state import GlobalState, KlogDeviceType
+from .make_rerun import make_rerun
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -24,6 +19,8 @@ colorlogging.configure(
     hide_if_not_interactive=False,
     level=logging.DEBUG,
 )
+
+RunId = str
 
 LOG_DIR = None
 
@@ -35,11 +32,12 @@ state = GlobalState()
 
 @systemd_service("klog-server", "Klog Server Service")
 def main():
+    global LOG_DIR
     cfg = load_config()
     LOG_DIR = cfg["log_dir"]
     client.connect(cfg["mqtt_host"], cfg["mqtt_port"], keepalive=60)
     client.subscribe("#", 1) # Subscribe to all topics for debugging
-    client.start_loop()
+    client.loop_forever()
 
 @client.connect_callback()
 def on_connect(client, userdata, flags, rc):
@@ -63,7 +61,7 @@ def on_message(client, userdata, msg: mqtt.MQTTMessage):
     elif msg.topic == "logging/run/stop":
         state.stop_run(robot=msg_json.get("device"), run_id=msg_json.get("run_id"))
     elif msg.topic == "device/register":
-        state.register_device(dev_id=msg_json.get("device"), dev_type=KlogDeviceType(msg_json.get("type")), description=msg_json.get("description"))
+        state.register_device(dev_id=msg_json.get("device"), dev_type_str=msg_json.get("type"), description=msg_json.get("description"))
     elif msg.topic.startswith("device/status/"):
         state.update_status(name=msg_json.get("device"), status=msg_json.get("status"), disconnect_type=msg_json.get("disconnect_type"))
     elif msg.topic.startswith("logging/collection_state/"):
@@ -80,3 +78,17 @@ def on_message(client, userdata, msg: mqtt.MQTTMessage):
             run_id=msg_json.get("run_id"),
             failure_type=msg_json.get("failure_type")
         )
+
+def send_all_ready(run_id: RunId):
+    msg = {
+        "run_id": run_id,
+        "all_ready": True,}
+    client.publish(
+        "logging/all_ready",
+        json.dumps(msg),
+        qos=1,
+    )
+
+def postprocess(run_id: RunId):
+    logger.info(f"Postprocessing run {run_id}...")
+    make_rerun(LOG_DIR / run_id)

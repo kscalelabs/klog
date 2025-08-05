@@ -5,7 +5,6 @@ import logging
 import re
 import subprocess
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Sequence
@@ -30,7 +29,7 @@ colorlogging.configure(
 
 pacific = timezone("America/Los_Angeles")
 
-def make_rerun(run_dir: Path, robot: str) -> None:
+def make_rerun(run_dir: Path) -> None:
     logger.debug("Rerun version: %s", rr.__version__)
 
     run_dir = run_dir.resolve()

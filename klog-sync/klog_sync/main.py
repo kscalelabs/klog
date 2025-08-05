@@ -1,7 +1,6 @@
 import socket
 import paho.mqtt.client as mqtt
 import json
-import os
 from .SyncManager import SyncManager
 from .config import load_config
 from .systemd_utils import systemd_service
@@ -9,6 +8,7 @@ import logging
 import colorlogging
 from pathlib import Path
 import sys
+import time
 
 logger = logging.getLogger(__name__)
 colorlogging.configure(
@@ -27,7 +27,20 @@ TOPICS = [
 
 client = mqtt.Client(client_id=hostname)
 
+client.will_set(
+    topic=f"devices/{hostname}/status",
+    payload=json.dumps({
+        "device": hostname + "_sync", 
+        "status": "offline",
+        "disconnect_type": "unexpected",
+        "timestamp": time.time()
+    }),
+    qos=1,
+)
+
 syncer: SyncManager = SyncManager()
+
+RunId = str
 
 @systemd_service("klog-sync", description="Klog sync daemon")
 def main():
@@ -35,11 +48,24 @@ def main():
     cfg = load_config()
     client.connect(cfg["mqtt_host"], cfg["mqtt_port"], keepalive=60)
 
-    src = Path(cfg["source_dir"]).expanduser().resolve()
     dst = f"rsync://{cfg['remote_user']}@{cfg['remote_host']}/{cfg['rsync_module']}"
-    os.chdir(src)
-    syncer.new(cfg["source_dir"], dst, cfg["max_dir_size"], cfg["min_remaining_disk_space"])
+    syncer.new(src=cfg["source_dir"],
+               dst=dst,
+               max_dir_size=cfg["max_dir_size"],
+               min_remaining_disk_space=cfg["min_remaining_disk_space"],
+               sync_state_changed_callback=send_sync_state)
     client.loop_forever()
+
+def send_sync_state(run_id: RunId, state: str, failure_type: str | None = None):
+    msg = {
+        "run_id": run_id,
+        "state": state,
+    }
+    if state == "failed" and failure_type:
+        msg["failure_type"] = failure_type
+    topic = f"logging/{hostname}/sync_state"
+    client.publish(topic, json.dumps(msg), qos=1)
+    logger.info("Published sync state for run %s: %s", run_id, state)
 
 @client.message_callback()
 def on_message(client, userdata, msg: mqtt.MQTTMessage):
@@ -61,7 +87,6 @@ def on_connect(client, userdata, flags, rc):
         logger.info("Connected to MQTT broker at %s:%d", client._host, client._port)
     else:
         logger.error("Failed to connect to MQTT broker, return code %d", rc)
-        sys.exit(1)
 
 if __name__ == "__main__":
     main()
