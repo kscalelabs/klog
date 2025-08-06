@@ -12,7 +12,6 @@ colorlogging.configure(
     level=logging.DEBUG,
 )
 
-
 def main():
     if len(sys.argv) < 2:
         print(f"usage: {sys.argv[0]} <command>")
