@@ -38,6 +38,7 @@ class SyncManager():
         self.sync_state_changed_callback = sync_state_changed_callback
         
         self.scan_sync_statuses()
+        threading.Thread(target=self.sync_loop, daemon=True).start()
         self.sync()
 
     def sync_loop(self):
@@ -108,15 +109,16 @@ class SyncManager():
         logger.debug("Syncing %s to %s", src_dir, self.dst)
         self.sync_state_changed_callback(run_id, "syncing")
 
+        return_code = None
         try:
             self.rsync_proc = subprocess.Popen([
                 "rsync",
-                "-av",
+                "-avh",
                 "--compress",
                 "--verbose",
                 "--stats",
-                "--progress",
-                "--debug=all",
+                "--info=progress2",
+                # "--debug=all",
                 "--no-perms",
                 "--chmod=Du=rwx,Dg=rwx,Do=rx,Fu=rw,Fg=rw,Fo=r",
                 "--skip-compress=jpg/jpeg/png/gif/mp4/mov/avi/flv/mkv/webm/gz/bz2",
@@ -126,9 +128,10 @@ class SyncManager():
             ])
             return_code = self.rsync_proc.wait()
 
-        finally:
-            return_code = None
+        except Exception as e:
+            logger.error("Rsync failed for run %s. Error: %s", run_id, e)
 
+        finally:
             if return_code == 0:
                 logger.info("Sucessfully synced run %s", run_id)
                 del self.sync_queue[run_id]
@@ -143,7 +146,8 @@ class SyncManager():
                 return False
 
             else:
-                logger.error("Rsync failed with exit code %s", return_code)
+                if return_code is not None:
+                    logger.error("Rsync failed with exit code %s", return_code)
                 self.sync_queue[run_id] = {"status": "failed", "last_attempt": time.time()}
                 (src_dir / ".sync_status").write_text(json.dumps(self.sync_queue[run_id]))
                 self.sync_state_changed_callback(run_id, "failed", failure_type=f"rsync_error: {return_code}")

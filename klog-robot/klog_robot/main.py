@@ -16,17 +16,20 @@ import paho.mqtt.client as mqtt
 import readline
 from .config import load_config
 import threading
+from dataclasses import dataclass, field
 
 import colorlogging
 from puid import Chars, Puid
 from pytz import timezone
 pacific = timezone("America/Los_Angeles")
 
-# Set up logger for this module
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
-colorlogging.configure()
-
+colorlogging.configure(
+    logger=logger,
+    remove_existing_handlers=True,
+    hide_if_not_interactive=False,
+    level=logging.DEBUG,
+)
 
 cfg = load_config()
 
@@ -38,14 +41,21 @@ run_id: str = id_gen.generate()
 
 run_dir = cfg["log_dir"] / run_id
 
-all_ready = threading.Event()
 connected = threading.Event()
+
+@dataclass
+class MessageEvent():
+    msg_content: dict | None = None
+    event: threading.Event = field(default_factory=threading.Event)
+
+registered = MessageEvent()
+all_ready = MessageEvent()
 
 hostname = socket.gethostname()
 client = mqtt.Client(client_id=hostname)
 
 client.will_set(
-    topic=f"devices/{hostname}/status",
+    topic=f"device/status/{hostname}",
     payload=json.dumps({
         "device": hostname, 
         "status": "offline",
@@ -56,13 +66,15 @@ client.will_set(
 )
 
 def main(args) -> None:
-    client.connect(cfg["mqtt_host"], cfg["mqtt_port"], keepalive=60)
-    connected.wait()
-    client.loop_start()
-    send_online()
+    print(f"RUN_ID: {run_id}")
 
-    logger.debug("Starting kbot data collection script.")
-    logger.info("Logging with run id: %s", run_id)
+    logger.debug("Starting kbot data collection script with args: %s and config %s", args, cfg)
+    client.connect(cfg["mqtt_host"], cfg["mqtt_port"], keepalive=60)
+    client.loop_start()
+    connected.wait()
+    register()
+
+    send_collecting_state("starting")
 
     run_dir.mkdir(parents=True, exist_ok=True)
     run_dir.chmod(0o775)
@@ -78,6 +90,7 @@ def main(args) -> None:
     else:
         logger.warning("No kinfer file specified. Will be logged with unknown policy.")
         kinfer_file = None
+
 
     # Passthrough user commmand, with environment set up and nice error handling
     env: dict[str, str] = os.environ.copy()
@@ -117,12 +130,17 @@ def main(args) -> None:
     with open(metadata_file, "w") as f:
         json.dump(metadata, f, indent=4)
 
+    send_collecting_state("collecting")
+
     if not args.no_wait:
         logger.debug("Waiting for logging devices to be ready")
-        all_ready.wait(timeout=10)
-        if not all_ready.is_set():
-            logger.error("Timed out waiting for cameras to be ready. Exiting.")
-            sys.exit(1)
+        all_ready.event.wait(timeout=10)
+        if not all_ready.event.is_set():
+            logger.error("Timed out waiting for devices to start collecting. Exiting.")
+            shutdown()
+        else:
+            print(all_ready.msg_content)
+            print(f"Data collection devices running: {', '.join(all_ready.msg_content['devices'])}")
 
     logger.debug("Running command: %s", cmd_string)
     try:
@@ -131,25 +149,23 @@ def main(args) -> None:
         proc.wait()
 
     except KeyboardInterrupt:
-        logger.info("Sending ctrl-c to process")
+        logger.warning("Caught Ctrl-C: Sending SIGINT to deployment process.")
         proc.send_signal(signal.SIGINT)
 
         try:
             proc.wait(timeout=5)
         except KeyboardInterrupt:
-            logger.warning("Caught another ctrl-c. Killing process")
+            logger.warning("Caught second Ctrl-C: Killing process")
             proc.kill()
             proc.wait()
         except subprocess.TimeoutExpired:
-            logger.warning("Subprocess did not exit, killing it...")
+            logger.warning("Subprocess did not exit in time: Killing it.")
             proc.kill()
             proc.wait()
 
     logger.info("Process finished. Continuing with processing.")
 
     signal.signal(signal.SIGINT, ctrl_c_handler)
-
-    send_stop()
 
     if args.name is not None and not args.name.strip():
         try:
@@ -196,28 +212,50 @@ def main(args) -> None:
         except FileNotFoundError:
             logger.error("Kinfer file not found.")
 
+    print(f"RUN_ID: {run_id}")
     shutdown()
 
 def send_online() -> None:
-    msg = {"client": hostname, "status": "online", "timestamp": time.time()}
-    client.publish(f"devices/{hostname}/status", json.dumps(msg), retain=True)
+    msg = {"device": hostname, "status": "online", "timestamp": time.time()}
+    client.publish(f"device/status/{hostname}", json.dumps(msg))
     logger.info("Sent online status to MQTT broker.")
 
 def shutdown() -> None:
     """Clean up and exit."""
     logger.info("Shutting down...")
     send_stop()
-    msg = {"client": hostname, "status": "offline", "disconnect_type": "normal"}
-    client.publish(f"devices/{hostname}/status", json.dumps(msg))
+    msg = {"device": hostname, "status": "offline", "disconnect_type": "normal"}
+    client.publish(f"device/status/{hostname}", json.dumps(msg))
     client.loop_stop()
     client.disconnect()
-    logger.info("Disconnected from MQTT broker.")
+    logger.debug("Disconnected from MQTT broker.")
     sys.exit(0)
+
+def register():
+    registration_msg = {
+            "device": hostname,
+            "type": "klog-kbot",
+            "version": "0.1.0", # TODO may be overkill
+        }
+    client.publish(f"device/register/{hostname}", json.dumps(registration_msg), retain=True)
+    registered.event.wait(timeout=10)
+    if registered.msg_content is None:
+        logger.error("Failed to register with klog: No response received")
+        shutdown()
+    else:
+        if registered.msg_content.get("status") == "confirmed":
+            logger.info("Sucessfully registered with klog")
+
+        else:
+            logger.error("Failed to register with klog: %s", msg_json.get("failure_type"))
+            shutdown()
 
 @client.connect_callback()
 def on_connect(client: mqtt.Client, userdata, flags, rc: int) -> None:
     topics = [
         ("logging/all_ready", 1),
+        (f"device/registered/{hostname}", 1),
+        ("device/scan", 1)
     ]
     if rc == 0:
         logger.info("Connected to MQTT broker at %s:%d", client._host, client._port)
@@ -238,7 +276,15 @@ def on_message(client: mqtt.Client, userdata: None, msg: mqtt.MQTTMessage) -> No
 
     if msg.topic == "logging/all_ready":
         logger.debug("Received all_ready message: %s", msg_json)
-        all_ready.set()
+        all_ready.msg_content = msg_json
+        all_ready.event.set()
+    elif msg.topic == f"device/registered/{hostname}":
+        logger.debug("Received registration confirmation: %s", msg_json)
+        registered.msg_content = msg_json
+        registered.event.set()
+    elif msg.topic == "device/scan":
+        logger.debug("Received scan request, re-registering device.")
+        register()
 
 def save_file(file: Path, name: str | None = None) -> Path | None:
     if file.is_file():
@@ -271,9 +317,17 @@ def delete_last_line(file: Path) -> None:
             f.truncate()
 
 def send_start() -> None:
-    msg = {"device": hostname, "run_id": run_id}
-    client.publish("logging/run/start", json.dumps(msg), retain=True)
+    msg = {"robot": hostname, "run_id": run_id}
+    client.publish("logging/run/start", json.dumps(msg))
+
+def send_collecting_state(state: str) -> None:
+    msg = {"device": hostname, "run_id": run_id, "collection_state": state}
+    client.publish(f"logging/collection_state/{hostname}", json.dumps(msg))
 
 def send_stop() -> None:
     msg = {"device": hostname, "run_id": run_id}
-    client.publish("logging/run/stop", json.dumps(msg), retain=True)
+    client.publish("logging/run/stop", json.dumps(msg))
+
+def ctrl_c_handler(signum, frame):
+    logger.info("Ctrl-C received, shutting down...")
+    shutdown()

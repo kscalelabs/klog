@@ -20,9 +20,6 @@ if [ -z "$log_path" ]; then
     exit 1
 fi
 
-# Pause syncing while recording
-klog-sync stop
-
 # Kill anything else (previews or recordings) that are using the cameras
 for cam in "${cams[@]}"; do
     kill -s SIGTERM $(lsof -t "$cam") 2>/dev/null

@@ -4,6 +4,7 @@ import sys
 import logging
 import inspect
 import colorlogging
+import os
 
 logger = logging.getLogger(__name__)
 colorlogging.configure(
@@ -62,33 +63,45 @@ class SystemdService:
         return self.func(*args, **kwargs)
 
     def start(self):
-        proc = subprocess.run(["systemctl", "--user", "start", self.service_name], check=True)
+        proc = subprocess.run(["systemctl", "--user", "start", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def restart(self):
-        proc = subprocess.run(["systemctl", "--user", "restart", self.service_name], check=True)
+        proc = subprocess.run(["systemctl", "--user", "restart", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def stop(self):
-        proc = subprocess.run(["systemctl", "--user", "stop", self.service_name], check=True)
+        proc = subprocess.run(["systemctl", "--user", "stop", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def status(self):
-        proc = subprocess.run(["systemctl", "--user", "status", self.service_name], check=True)
+        proc = subprocess.run(["systemctl", "--user", "status", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def enable(self):
-        proc = subprocess.run(["systemctl", "--user", "enable", self.service_name], check=True)
+        proc = subprocess.run(["systemctl", "--user", "enable", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def disable(self):
-        proc = subprocess.run(["systemctl", "--user", "disable", self.service_name], check=True)
+        proc = subprocess.run(["systemctl", "--user", "disable", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def journal(self):
-        proc = subprocess.run(["journalctl", "--user", "-fxeu", self.service_name], check=True)
+        proc = subprocess.run(["journalctl", "--user", "-o", "cat", "-fxeu", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def install_service(self):
-        script_path = Path(inspect.getfile(self.func)).resolve()
         env_path = Path(sys.executable).parent
 
         # create a systemd unit
         user_systemd = Path.home() / ".config/systemd/user"
         user_systemd.mkdir(parents=True, exist_ok=True)
+
+        xdg_runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+        environment_line = ""
+        if xdg_runtime_dir:
+            environment_line = f'Environment="XDG_RUNTIME_DIR={xdg_runtime_dir}"'
+        path_line = f'Environment="PATH={env_path}:{os.environ.get("PATH", "")}"'
 
         unit_file = user_systemd / f"{self.service_name}.service"
         unit_file.write_text(f"""
@@ -97,8 +110,9 @@ class SystemdService:
     After=network.target
 
     [Service]
-    Environment=PATH={env_path}:$PATH
-    ExecStart={sys.executable} {script_path}
+    ExecStart={sys.executable} -m {self.func.__module__}
+    {environment_line}
+    {path_line}
     Restart=always
 
     [Install]

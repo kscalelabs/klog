@@ -26,26 +26,30 @@ BROKER_PORT = 1883
 TOPICS = [
         ("logging/run/start", 1),
         ("logging/run/stop", 1),
-        (f"logging/run/stop", 1),
+        (f"device/registered/{hostname}", 1),
     ]
 
 client = mqtt.Client(client_id=hostname)
-client.will_set(f"device/{hostname}/status", json.dumps({
+client.will_set(f"device/status", json.dumps({
     "device": hostname,
     "status": "offline",
-    "disconnect_type": "unexpected"}), qos=1, retain=True)
+    "disconnect_type": "unexpected"}), qos=1)
 
 class MessageEvent():
     msg: mqtt.MQTTMessage | None = None
     event: threading.Event = threading.Event()
 
 registered = MessageEvent()
+connected = threading.Event()
 
 @systemd_service("klog-cam")
 def main():
     client.connect(BROKER_HOST, BROKER_PORT, keepalive=60)
     client.loop_start()
-    register()
+    connected.wait()
+    threading.Thread(target=register, daemon=True).start()
+
+    logger.debug("Waiting for registration in background thread...")
     signal.signal(signal.SIGTERM, shutdown)
     try:
         while True:
@@ -54,18 +58,28 @@ def main():
         logger.info("Received keyboard interrupt, shutting down...")
         shutdown()
 
+def shutdown():
+    logger.info("Shutting down klog-cam")
+    stop_recording()
+    send_disconnect()
+    client.disconnect()
+
+
 def register():
+    logger.debug("Registering with klog")
     registration_msg = {
             "device": hostname,
             "type": "klog-cam",
             "version": "0.1.0", # TODO may be overkill
             # "cameras": 2, TODO make this work
         }
-    client.publish("devices/register/klog-cam", json.dumps(registration_msg))
+    client.publish(f"device/register/{hostname}", json.dumps(registration_msg), retain=True)
+
     registered.event.wait(timeout=10)
+
     if registered.msg is None:
         logger.error("Failed to register with klog: No response received")
-        sys.exit(1)
+        shutdown()
     else:
         msg_json = json.loads(registered.msg.payload.decode())
 
@@ -74,48 +88,45 @@ def register():
 
         else:
             logger.error("Failed to register with klog: %s", msg_json.get("failure_type"))
-            sys.exit(1)
-
-def shutdown():
-    logger.info("Shutting down klog-cam")
-    stop_recording()
-    send_disconnect()
-    client.disconnect()
+            shutdown()
 
 def send_state(state: str, run_id: str):
     state_msg = {
         "device": hostname,
-        "status": state,
+        "collection_state": state,
         "run_id": run_id
     }
-    client.publish(f"logging/{hostname}/state", json.dumps(state_msg), qos=1)
+    client.publish(f"logging/collection_state/{hostname}", json.dumps(state_msg), qos=1)
 
 def send_online():
     online_msg = {
         "device": hostname,
         "status": "online",
     }
-    client.publish(f"device/{hostname}/status", json.dumps(online_msg), qos=1, retain=True)
+    client.publish(f"device/status/{hostname}", json.dumps(online_msg), qos=1)
 
 def send_disconnect():
     disconnect_msg = {
         "device": hostname,
         "status": "offline",
-        "disconnect_type": "stopped"
+        "disconnect_type": "normal"
     }
-    client.publish(f"device/{hostname}/status", json.dumps(disconnect_msg), qos=1, retain=True)
+    client.publish(f"device/status/{hostname}", json.dumps(disconnect_msg), qos=1)
 
 @client.message_callback()
 def on_message(client, userdata, msg: mqtt.MQTTMessage):
-    logger.info("Received message on %s: %s", msg.topic, msg.payload.decode())
+    logger.debug("Received message on %s: %s", msg.topic, msg.payload.decode())
     msg_json = json.loads(msg.payload.decode())
 
-    if msg.topic == f"device/{hostname}/checkhealth":
+    if msg.topic == f"device/checkhealth/{hostname}":
         send_online()
 
-    elif msg.topic == f"device/{hostname}/registered":
-        registered.event.set()
+    elif msg.topic == f"device/registered/{hostname}":
         registered.msg = msg
+        registered.event.set()
+
+    elif msg.topic == "device/scan":
+        register()
 
     elif msg.topic == "logging/run/start":
         logger.debug("Recieved start command. Starting cameras for run_id: %s", msg_json["run_id"])
@@ -138,8 +149,10 @@ def on_connect(client, userdata, flags, rc):
         for topic, qos in TOPICS:
             client.subscribe(topic, qos)
             print(f"Subscribed to {topic} with QoS {qos}")
+        connected.set()
     else:
         logger.error("Failed to connect to MQTT broker, return code %d", rc)
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

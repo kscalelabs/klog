@@ -25,10 +25,11 @@ TOPICS = [
         ("logging/run/stop", 1),
     ]
 
-client = mqtt.Client(client_id=hostname)
+# unique client ID
+client = mqtt.Client(client_id=f"{hostname}_sync")
 
 client.will_set(
-    topic=f"devices/{hostname}/status",
+    topic=f"device/status/{hostname}",
     payload=json.dumps({
         "device": hostname + "_sync", 
         "status": "offline",
@@ -59,17 +60,17 @@ def main():
 def send_sync_state(run_id: RunId, state: str, failure_type: str | None = None):
     msg = {
         "run_id": run_id,
-        "state": state,
+        "device": hostname,
+        "sync_state": state,
+        "failure_type": failure_type,
     }
-    if state == "failed" and failure_type:
-        msg["failure_type"] = failure_type
-    topic = f"logging/{hostname}/sync_state"
+    topic = f"logging/sync_state/{hostname}"
     client.publish(topic, json.dumps(msg), qos=1)
     logger.info("Published sync state for run %s: %s", run_id, state)
 
 @client.message_callback()
 def on_message(client, userdata, msg: mqtt.MQTTMessage):
-    logger.info("Received message on %s: %s", msg.topic, msg.payload.decode())
+    logger.debug("Received message on %s: %s", msg.topic, msg.payload.decode())
     msg_json = json.loads(msg.payload.decode())
     
     if msg.topic == "logging/run/start":
@@ -85,6 +86,8 @@ def on_message(client, userdata, msg: mqtt.MQTTMessage):
 def on_connect(client, userdata, flags, rc):
     if rc == 0:
         logger.info("Connected to MQTT broker at %s:%d", client._host, client._port)
+        for topic in TOPICS:
+            client.subscribe(topic)
     else:
         logger.error("Failed to connect to MQTT broker, return code %d", rc)
 

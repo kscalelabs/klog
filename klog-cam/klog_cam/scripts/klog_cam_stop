@@ -52,7 +52,7 @@ for vid in "$log_path/$id/"*.mkv; do
     echo "$vid"
     ffmpeg -i "$vid" \
         -loglevel error \
-        -c:v copy \ # later may want to re-encode to standardize everything
+        -c:v copy \
         -c:a copy \
         "$new_vid" &
     pids+=($!)
@@ -74,7 +74,5 @@ else
     echo "Some videos failed to convert."
     exit_code=1
 fi
-
-klog-sync start
 
 exit $exit_code

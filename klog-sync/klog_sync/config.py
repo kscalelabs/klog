@@ -24,7 +24,7 @@ def load_config():
     with open(config_path, 'r') as f:
         user_config = yaml.safe_load(f)
 
-    required_keys = ["source_dir", "remote_host", "remote_user", "rsync_module"]
+    required_keys = ["source_dir", "remote_host", "remote_user", "rsync_module", "mqtt_host"]
     missing_keys = [k for k in required_keys if k not in user_config]
     if missing_keys:
         print(f"Error: Missing required config keys: {', '.join(missing_keys)}")
