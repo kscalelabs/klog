@@ -36,7 +36,7 @@ def main():
 
     elif command == "adjust":
         if len(sys.argv) != 3:
-            print("usage: klog_cam preview <target_ip>")
+            print("usage: klog_cam adjust <target_ip>")
             sys.exit(1)
         adjust_camera(sys.argv[2])
 

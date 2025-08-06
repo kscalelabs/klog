@@ -22,7 +22,6 @@ colorlogging.configure(
     level=logging.DEBUG,
 )
 
-
 # TODO move most of the camera logic here, just leaving ffmpeg stuff in script. refactor
 def start_recording(run_id: str) -> str | None:
     with pkg_resources.path(klog_cam.scripts, "klog_cam_start") as script:

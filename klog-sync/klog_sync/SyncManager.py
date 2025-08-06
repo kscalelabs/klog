@@ -140,7 +140,7 @@ class SyncManager():
                 self.sync_state_changed_callback(run_id, "done")
                 return True
 
-            elif not self.syncing:
+            elif not self.syncing.is_set():
                 logger.warning("Sync paused")
                 self.sync_state_changed_callback(run_id, "paused")
                 return False

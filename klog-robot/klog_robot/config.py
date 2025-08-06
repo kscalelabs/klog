@@ -18,14 +18,14 @@ def create_config_interactively(config_path: Path) -> dict:
     print("Please provide the following configuration values to create a new one:")
 
     defaults = {
-        "log_dir": "~/klog_data",
-        "mqtt_host": "localhost",
+        "log_dir": "~/kinfer-logs",
+        "mqtt_host": "klog",
         "mqtt_port": 1883,
     }
     config = {}
 
     for key, default_value in defaults.items():
-        prompt = f"  - Enter {key} [{default_value}]: "
+        prompt = f"  - Enter {key} [default: {default_value}]: "
         user_input = input(prompt).strip()
         config[key] = user_input if user_input else default_value
 
