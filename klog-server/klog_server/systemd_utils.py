@@ -1,10 +1,10 @@
 import subprocess
 from pathlib import Path
-import shutil
 import sys
 import logging
 import inspect
 import colorlogging
+import os
 
 logger = logging.getLogger(__name__)
 colorlogging.configure(
@@ -14,36 +14,44 @@ colorlogging.configure(
     level=logging.DEBUG,
 )
 
+
 def systemd_service(service_name: str, description: str | None = None):
     """
-    Decorator to create a systemd service for a function.
+    Decorator to create a systemd service helpers for a function.
     """
+
     def decorator(func):
         return SystemdService(func, service_name, description)
+
     return decorator
 
+
 class SystemdService:
-    def __init__(self, func: callable, service_name: str, description: str | None = None):
+    def __init__(
+        self, func: callable, service_name: str, description: str | None = None
+    ):
         sig = inspect.signature(func)
-        if any(param.kind in (param.POSITIONAL_OR_KEYWORD,
-                              param.POSITIONAL_ONLY,
-                              param.KEYWORD_ONLY) for param in sig.parameters.values()):
+        if any(
+            param.kind
+            in (param.POSITIONAL_OR_KEYWORD, param.POSITIONAL_ONLY, param.KEYWORD_ONLY)
+            for param in sig.parameters.values()
+        ):
             raise TypeError(f"Function {func.__name__} must not accept any arguments.")
 
         self.func = func
         self.service_name = service_name
         self.description = description or service_name
         self.commands = {
-                "start": self.start,
-                "restart": self.restart,
-                "stop": self.stop,
-                "status": self.status,
-                "enable": self.enable,
-                "disable": self.disable,
-                "install": self.install_service,
-                "uninstall": self.uninstall_service,
-                "journal": self.journal,
-            }
+            "start": self.start,
+            "restart": self.restart,
+            "stop": self.stop,
+            "status": self.status,
+            "enable": self.enable,
+            "disable": self.disable,
+            "install": self.install_service,
+            "uninstall": self.uninstall_service,
+            "journal": self.journal,
+        }
 
     def __call__(self, *args, **kwargs):
         if len(sys.argv) > 1:
@@ -55,41 +63,45 @@ class SystemdService:
         return self.func(*args, **kwargs)
 
     def start(self):
-        proc = subprocess.run(["systemctl", "--user", "start", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "start", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def restart(self):
-        proc = subprocess.run(["systemctl", "--user", "restart", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "restart", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def stop(self):
-        proc = subprocess.run(["systemctl", "--user", "stop", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "stop", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def status(self):
-        proc = subprocess.run(["systemctl", "--user", "status", self.service_name])
-        #print(proc.stdout)
-        #print(proc.stderr)
+        proc = subprocess.run(["systemctl", "--user", "status", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def enable(self):
-        proc = subprocess.run(["systemctl", "--user", "enable", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "enable", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def disable(self):
-        proc = subprocess.run(["systemctl", "--user", "disable", self.service_name])
+        proc = subprocess.run(["systemctl", "--user", "disable", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def journal(self):
-        proc = subprocess.run(["journalctl", "--user", "-fxeu", self.service_name])
+        proc = subprocess.run(["journalctl", "--user", "-o", "cat", "-fxeu", self.service_name], check=False)
+        print(f"Exit code: {proc.returncode}")
 
     def install_service(self):
-        exec_path = shutil.which(self.service_name)
-
-        if exec_path is None:
-            logger.error(f"{self.service_name} command not found. Please ensure it is installed and in your PATH.")
-            return
-        else:
-            exec_path = Path(exec_path).resolve()
-            env_path = exec_path.parent
+        env_path = Path(sys.executable).parent
 
         # create a systemd unit
         user_systemd = Path.home() / ".config/systemd/user"
         user_systemd.mkdir(parents=True, exist_ok=True)
+
+        xdg_runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+        environment_line = ""
+        if xdg_runtime_dir:
+            environment_line = f'Environment="XDG_RUNTIME_DIR={xdg_runtime_dir}"'
+        path_line = f'Environment="PATH={env_path}:{os.environ.get("PATH", "")}"'
 
         unit_file = user_systemd / f"{self.service_name}.service"
         unit_file.write_text(f"""
@@ -98,15 +110,16 @@ class SystemdService:
     After=network.target
 
     [Service]
-    Environment=PATH={env_path}:$PATH
-    ExecStart={exec_path}
+    ExecStart={sys.executable} -m {self.func.__module__}
+    {environment_line}
+    {path_line}
     Restart=always
 
     [Install]
     WantedBy=default.target
     """)
 
-        subprocess.run(["systemctl", "--user", "daemon-reload"])
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
 
     def uninstall_service(self):
         user_systemd = Path.home() / ".config/systemd/user"

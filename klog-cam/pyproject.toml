@@ -11,9 +11,13 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+    "paho.mqtt==2.1.0",
+    "colorlogging==0.0.2",
+    "klog-sync"
 ]
 
 [project.scripts]
+klog-cam-cli = "klog_cam.cli:main"
 klog-cam = "klog_cam.main:main"
 
 [project.urls]

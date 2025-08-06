@@ -75,9 +75,4 @@ else
     exit_code=1
 fi
 
-klog-sync start
-
-sleep 1
-
-touch "$log_path/$id/.video_done"
 exit $exit_code

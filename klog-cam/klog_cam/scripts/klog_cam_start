@@ -1,7 +1,5 @@
 #!/bin/bash
 
-USAGE="usage: klog-cam-start <UUID>"
-
 if ! [ -f ~/.config/klog-cam.yaml ]; then
     echo "Camera configuration file not found. Please run 'klog-cam setup' or manually configure first."
     exit 1
@@ -20,9 +18,6 @@ if [ -z "$log_path" ]; then
     exit 1
 fi
 
-# Pause syncing while recording
-klog-sync stop
-
 # Kill anything else (previews or recordings) that are using the cameras
 for cam in "${cams[@]}"; do
     kill -s SIGTERM $(lsof -t "$cam") 2>/dev/null
@@ -30,7 +25,7 @@ done
 
 # Check for uuid passed
 if [ -z "$1" ]; then
-    echo "$USAGE"
+    echo "expected 1 argument: run_id"
     exit 1
 else
     id=$(printf "$1" | sed 's/^\s*//;s/\s*$//') # strip leading & trailing whitespace
@@ -38,6 +33,7 @@ fi
 
 # Check for uuid collision and fallback to /tmp/<TIMESTAMP>
 if [ -e "$log_path/$id" ]; then
+    # I'll lose it if this ever actually happens lol
     echo "UUID COLLISION!"
     run_dir="/tmp/$(date +'%Y-%m-%d_%H-%M-%S')"
     echo "Videos will be saved to $run_dir for later recovery."
@@ -64,13 +60,15 @@ for i in "${!cams[@]}"; do
 
     exec -a "rec-${i}_${id}" ffmpeg -f v4l2 \
         -loglevel verbose \
+        -thread_queue_size 512 \
         -framerate 30 \
         -input_format mjpeg \
         -video_size 1920x1080 \
         -i "$cam" \
         -preset ultrafast \
         -filter_complex \
-            settb=1/1000,setpts=RTCTIME,split[out][ts] \
+            settb=1/1000,setpts=RTCTIME,split[out][ts]\;[out]setpts=N/FRAME_RATE/TB[out] \
+        -c:v libx264 \
         -map [out] "$run_dir/$out_name.mkv" \
         -map [ts] -f mkvtimestamp_v2 "$run_dir/$out_name.txt" -fps_mode:v passthrough > /tmp/video-logs$i 2>&1 & pids[$i]=$!
 done

@@ -5,7 +5,7 @@ import shutil
 import sys
 
 # Check system dependencies at import time
-SYSTEM_DEPS = ["fzf", "ffmpeg", "yq", "rsync", "lsof", "klog-sync"]
+SYSTEM_DEPS = ["fzf", "ffmpeg", "yq", "lsof", "v4l2-ctl"]
 
 missing = []
 print("Checking system dependencies...")

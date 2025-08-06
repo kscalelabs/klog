@@ -9,7 +9,7 @@ if [ -z $devs ]; then
     exit 1
 fi
 
-selected=$(for dev in $devs; do printf "$(v4l2-ctl --device "$dev" --all | grep Name | sed 's/\s*Name\s*:\s*//')\t$dev\n"; done | fzf -m --delimiter "\t" --with-nth=1 | awk -F'\t' '{print $NF}')
+selected=$(for dev in $devs; do printf "$(v4l2-ctl --device "$dev" --all | grep Name | sed 's/\s*Name\s*:\s*//')\t$dev\n"; done | fzf -m --delimiter "\t" --with-nth=1 --height=10 --reverse | awk -F'\t' '{print $NF}')
 
 echo "Selected device(s): $selected"
 
