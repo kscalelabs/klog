@@ -18,11 +18,6 @@ import zipfile
 
 from .utils import load_joint_names
 
-import os
-import stat
-import pwd
-import grp
-
 # Set up logger for this module
 logger = logging.getLogger(__name__)
 colorlogging.configure(
@@ -35,11 +30,6 @@ colorlogging.configure(
 pacific = timezone("America/Los_Angeles")
 
 def make_rerun(run_dir: Path) -> None:
-    print(f"Current user: {pwd.getpwuid(os.getuid()).pw_name}")
-    print(f"Current groups: {[grp.getgrgid(gid).gr_name for gid in os.getgroups()]}")
-    print(f"Directory exists: {os.path.exists('/mnt/klog1')}")
-    print(f"Directory writable: {os.access('/mnt/klog1', os.W_OK)}")
-    
     logger.debug("Rerun version: %s", rr.__version__)
 
     run_dir = run_dir.resolve()
@@ -112,8 +102,6 @@ def make_rerun(run_dir: Path) -> None:
     rbl_path = project_src / "assets" / "kbot-deployments.rbl"
     rr.log_file_from_path(rbl_path)
 
-    delete_triggers(run_dir)
-
     # Compact file
     logger.info("Compacting rerun file.")
     subprocess.run(f"rerun rrd compact {str(rrd_path)} -o {str(rrd_path)}", check=True, shell=True)
@@ -129,13 +117,7 @@ def make_rerun(run_dir: Path) -> None:
                 zip_file.write(str(f))
     logger.info("Zip file ready.")
 
-def delete_triggers(run_dir: Path) -> None:
-    if (run_dir / ".run_complete").exists():
-        (run_dir / ".run_complete").unlink()
-
-    if (run_dir / ".video_done").exists():
-        (run_dir / ".video_done").unlink()
-
+    logger.info("Make rerun completed successfully. Rerun file: %s", rrd_path)
 
 def get_timestamps(vid_path: Path) -> list[datetime]:
     with open(vid_path.with_suffix(".txt")) as f:
@@ -144,7 +126,6 @@ def get_timestamps(vid_path: Path) -> list[datetime]:
             datetime.fromtimestamp(int(line.strip()) / 1e6, tz=utc).astimezone(pacific) for line in f if line.strip()
         ]
     return datetimes
-
 
 def log_video_data(vid_path: Path) -> None:
     real_timestamps: list[datetime] = get_timestamps(vid_path)
@@ -181,7 +162,6 @@ def log_candump(candump_path: Path) -> None:
             rr.set_time("can_time", timestamp=timestamp)
 
             rr.log("logs/can", rr.TextLog(line, level="INFO"))
-
 
 def strip_color_codes(text: str) -> str:
     ansi_escape_pattern = re.compile(r"\x1b\[[0-9;]*m")

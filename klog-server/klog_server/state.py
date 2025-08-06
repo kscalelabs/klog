@@ -75,8 +75,6 @@ class Run:
     robot: DevId
     start_time: dt
     log_devices: list[DevId]
-    all_collecting: bool = False
-    all_synced: bool = False
 
 # The beast
 @dataclass
@@ -92,6 +90,7 @@ class GlobalState:
     _device_timeout: float = 20.0 # seconds
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
+    # This is to avoid circular imports, there's likely a better way
     def set_callbacks(self, send_all_ready: Callable[[RunId], None], send_stop_run: Callable[[RunId], None],
                       postprocess: Callable[[RunId], None], send_registered: Optional[Callable[[DevId], None]] = None):
         self._send_all_ready = send_all_ready
@@ -99,11 +98,14 @@ class GlobalState:
         self._postprocess = postprocess
         self._send_registered = send_registered
 
+    # Runs are deleted from the state when finished processing
     def run_done(self, run_id: RunId):
         logger.info(f"[RUN_DONE] Run {run_id} done processing.")
         with self.lock:
             del self.runs[run_id]
 
+    # async function to wait for all devices to be collecting data on a given run, and send the all_ready message when
+    # they are
     def _wait_for_devices_collecting(self, run_id: RunId):
         start_time = time.time()
         while time.time() - start_time < self._device_timeout:
@@ -115,7 +117,6 @@ class GlobalState:
                                 if self.devices[dev_id].collection_state != CollectionState.collecting
                                 and self.devices[dev_id].status == KlogDeviceStatus.online]
             if not devices_left:
-                self.runs[run_id].all_collecting = True
                 self._send_all_ready(run_id)
                 break
             time.sleep(0.2)
@@ -183,7 +184,8 @@ class GlobalState:
                 else:
                     logger.warning(f"[UPDATE_SYNC_STATE] {dev_id} done syncing unkown run {run_id}.")
                     threading.Thread(target=self._postprocess, args=(run_id,)).start()
-                    # This really shouldn't happen, but if it does we still want to process the run
+                    # This really shouldn't happen because the server should know about all runs,
+                    # but if it does we still want to process the run
         return
 
     def update_collection_state(self, dev_id: DevId, state: CollectionState, run_id: RunId, failure_type: Optional[str] = None):

@@ -113,16 +113,15 @@ class SyncManager():
         try:
             self.rsync_proc = subprocess.Popen([
                 "rsync",
-                "-avh",
+                "-ah", # archive mode for syncing a directory, human-readable output
                 "--compress",
                 "--verbose",
                 "--stats",
-                "--info=progress2",
-                # "--debug=all",
-                "--no-perms",
-                "--chmod=Du=rwx,Dg=rwx,Do=rx,Fu=rw,Fg=rw,Fo=r",
-                "--skip-compress=jpg/jpeg/png/gif/mp4/mov/avi/flv/mkv/webm/gz/bz2",
-                "--exclude=.sync_status",
+                "--info=progress2", # show live progress on the whol edirectory
+                "--no-perms", # Don't sync file permissions
+                "--chmod=Du=rwx,Dg=rwx,Do=rx,Fu=rw,Fg=rw,Fo=r", # overkill since the rsync daemon should be set up with recieve permissions
+                "--skip-compress=jpg/jpeg/png/gif/mp4/mov/avi/flv/mkv/webm/gz/bz2", # these formats are already compressed
+                "--exclude=.sync_status", # the server doesn't want this
                 src_str,
                 self.dst,
             ])
@@ -132,11 +131,12 @@ class SyncManager():
             logger.error("Rsync failed for run %s. Error: %s", run_id, e)
 
         finally:
+            self.enforce_size_limits()
+
             if return_code == 0:
                 logger.info("Sucessfully synced run %s", run_id)
                 del self.sync_queue[run_id]
                 (src_dir / ".sync_status").write_text(json.dumps({"status": "completed", "last_attempt": time.time()}))
-                self.enforce_size_limits()
                 self.sync_state_changed_callback(run_id, "done")
                 return True
 
@@ -155,13 +155,13 @@ class SyncManager():
 
     # TODO clean up
     def enforce_size_limits(self):
-        while get_size(self.log_dir) > self.max_dir_size:
+        while self.get_size() > self.max_dir_size:
             logger.warning("Source directory size exceeds maximum limit (%s GB).", self.max_dir_size)
             self.delete_oldest_or_exit()
 
-        while free_space() < self.min_remaining_disk_space:
+        while self.free_space() < self.min_remaining_disk_space:
             logger.warning("Free disk space is below minimum limit (%s GB).", self.min_remaining_disk_space)
-            if free_space() + get_size(self.log_dir) < self.min_remaining_disk_space:
+            if self.free_space() + self.get_size() < self.min_remaining_disk_space:
                 logger.error("Not enough disk space will be freed by deletion of items in %s. "
                              "Can't enforce size limits.", self.log_dir)
                 sys.exit(3)
@@ -185,13 +185,13 @@ class SyncManager():
             sys.exit(3)
         return True
 
-def get_size(root_directory: Path) -> float:
-    size_bytes: int = sum(f.stat().st_size for f in root_directory.glob("**/*") if f.is_file())
-    size_GB: float = size_bytes / 1.0e9  # Convert bytes to GB
-    logger.debug("Size of directory %s: %.2f GB", root_directory, size_GB)
-    return size_GB
+    def get_size(self) -> float:
+        size_bytes: int = sum(f.stat().st_size for f in self.log_dir.glob("**/*") if f.is_file())
+        size_GB: float = size_bytes / 1.0e9  # Convert bytes to GB
+        logger.debug("Size of directory %s: %.2f GB", self.log_dir, size_GB)
+        return size_GB
 
-def free_space() -> float:
-    free_space: float = shutil.disk_usage("/").free / 1.0e9  # Get free space in GB
-    logger.debug("Free space on disk: %.2f GB", free_space)
-    return free_space
+    def free_space(self) -> float:
+        free_space: float = shutil.disk_usage(self.log_dir.as_posix()).free / 1.0e9  # Get free space in GB
+        logger.debug("Free space on disk: %.2f GB", free_space)
+        return free_space

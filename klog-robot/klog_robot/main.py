@@ -92,9 +92,9 @@ def main(args) -> None:
         kinfer_file = None
 
 
-    # Passthrough user commmand, with environment set up and nice error handling
+    # Holdover from old fw which used kinfer, which logged when run with these environment variables
     env: dict[str, str] = os.environ.copy()
-    env["KINFER_LOG_PATH"] = cfg["log_dir"].as_posix()
+    env["KINFER_LOG_PATH"] = run_dir.as_posix()
     env["KINFER_LOG_UUID"] = run_id
 
     if args.candump:
@@ -177,7 +177,7 @@ def main(args) -> None:
 
     if args.notes is not None and not args.notes.strip():
         try:
-            metadata["notes"] = prompt("Notes for this run (ctrl-D to finish):\n> ",
+            metadata["notes"] = prompt("Notes for this run (alt-Enter to finish):\n> ",
                                        multiline=True,
                                        prompt_continuation=lambda *_ : "> ").strip()
             with open(metadata_file, "w") as f:
@@ -202,7 +202,6 @@ def main(args) -> None:
     if args.candump:
         candump_proc.terminate()
         logger.debug("Stopped candump process")
-        save_file(candump_path, "candump.log")
 
     if kinfer_file is not None:
         try:
