@@ -48,10 +48,12 @@ merely as a descriptor, they're each their own python package):
       commands. Throw it in front of whatever you're running to deploy, and
       it'll collect data about the run. see the `klog-robot` readme for details
 
-  - what's `deploy` and `remotes.yaml` (tldr you can ignore them if you want)
+  - "What's `deploy` and `remotes.yaml`?", I hear you asking... (tldr you can ignore them if you want)
     - not really part of the project, just a little thing I cooked up to make it
       easier to develop for a distributed system like this. I'ts so short you
       may as well just look at `deploy` to see how it works and what it does
+    - essentially you just define which devices on the network need which
+      modules and  run deploy to rsync them.
 
 ## Installation & usage
 All the pieces use MQTT to talk to each other--so they need an MQTT broker.

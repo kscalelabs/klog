@@ -27,6 +27,3 @@ shell.nix
 # Telemetry
 .aider*
 .env
-
-deploy
-remotes.yaml
