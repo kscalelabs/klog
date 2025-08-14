@@ -18,6 +18,11 @@ import zipfile
 
 from .utils import load_joint_names
 
+import os
+import stat
+import pwd
+import grp
+
 # Set up logger for this module
 logger = logging.getLogger(__name__)
 colorlogging.configure(
@@ -30,6 +35,11 @@ colorlogging.configure(
 pacific = timezone("America/Los_Angeles")
 
 def make_rerun(run_dir: Path) -> None:
+    print(f"Current user: {pwd.getpwuid(os.getuid()).pw_name}")
+    print(f"Current groups: {[grp.getgrgid(gid).gr_name for gid in os.getgroups()]}")
+    print(f"Directory exists: {os.path.exists('/mnt/klog1')}")
+    print(f"Directory writable: {os.access('/mnt/klog1', os.W_OK)}")
+    
     logger.debug("Rerun version: %s", rr.__version__)
 
     run_dir = run_dir.resolve()
