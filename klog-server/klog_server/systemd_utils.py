@@ -108,12 +108,15 @@ class SystemdService:
     [Unit]
     Description={self.description}
     After=network.target
+    StartLimitIntervalSec=300
+    StartLimitBurst=10
 
     [Service]
     ExecStart={sys.executable} -m {self.func.__module__}
     {environment_line}
     {path_line}
     Restart=always
+    RestartSec=5s
 
     [Install]
     WantedBy=default.target
