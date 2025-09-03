@@ -231,23 +231,25 @@ def shutdown() -> None:
     sys.exit(0)
 
 def register():
+    registered.msg_content = None
+    registered.event.clear()
+
     registration_msg = {
             "device": hostname,
             "type": "klog-kbot",
             "version": "0.1.0", # TODO may be overkill
         }
     client.publish(f"device/register/{hostname}", json.dumps(registration_msg), retain=True)
-    registered.event.wait(timeout=10)
-    if registered.msg_content is None:
-        logger.error("Failed to register with klog: No response received")
+
+    if not registered.event.wait(timeout=10):
+        last = registered.msg_content
+        if last is None:
+            logger.error("Failed to register with klog: No response received")
+        else:
+            logger.error("Failed to register with klog: %s", last.get("failure_type", last))
         shutdown()
     else:
-        if registered.msg_content.get("status") == "confirmed":
-            logger.info("Sucessfully registered with klog")
-
-        else:
-            logger.error("Failed to register with klog: %s", msg_json.get("failure_type"))
-            shutdown()
+        logger.info("Sucessfully registered with klog")
 
 @client.connect_callback()
 def on_connect(client: mqtt.Client, userdata, flags, rc: int) -> None:

@@ -19,7 +19,7 @@ def create_config_interactively(config_path: Path) -> dict:
 
     defaults = {
         "log_dir": "~/kinfer-logs",
-        "mqtt_host": "klog",
+        "mqtt_host": "mu",
         "mqtt_port": 1883,
     }
     config = {}
