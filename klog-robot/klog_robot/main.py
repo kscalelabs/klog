@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 import colorlogging
 from puid import Chars, Puid
 from pytz import timezone
+from klog_server.make_rerun import make_rerun
 pacific = timezone("America/Los_Angeles")
 
 logger = logging.getLogger(__name__)
@@ -218,6 +219,7 @@ def main(args) -> None:
         logger.debug("log file found: %s", uuid_log)
         moved_log = save_file(uuid_log, "kinfer_log.ndjson")
     else:
+        moved_log = None
         logger.error("No log file found!")
 
     if args.candump:
@@ -233,6 +235,8 @@ def main(args) -> None:
             logger.error("Kinfer file not found.")
 
     print(f"RUN_ID: {run_id}")
+    if moved_log is not None:
+        make_rerun(moved_log)
     shutdown()
 
 def send_online() -> None:

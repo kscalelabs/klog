@@ -34,7 +34,7 @@ colorlogging.configure(
 
 pacific = timezone("America/Los_Angeles")
 
-def make_rerun(run_dir: Path) -> None:
+def make_rerun(log_path: Path) -> None:
     print(f"Current user: {pwd.getpwuid(os.getuid()).pw_name}")
     print(f"Current groups: {[grp.getgrgid(gid).gr_name for gid in os.getgroups()]}")
     print(f"Directory exists: {os.path.exists('/mnt/klog1')}")
@@ -42,18 +42,12 @@ def make_rerun(run_dir: Path) -> None:
     
     logger.debug("Rerun version: %s", rr.__version__)
 
-    run_dir = run_dir.resolve()
+    log_path = log_path.resolve()
 
-    if not run_dir.is_dir():
-        logger.error("Run directory %s does not exist or is not a directory.", run_dir)
-        sys.exit(2)
+    run_id: str = log_path.parent.name
 
-    logger.info("Creating rerun file with data from %s", run_dir)
-
-    run_id: str = run_dir.name
-
-    logger.debug("Target directory for this run: %s", run_dir)
-    log_path: Path = run_dir / "kinfer_log.ndjson"
+    logger.debug("Target directory for this run: %s", log_path)
+    log_path: Path = log_path
 
     if log_path.is_file():
         logger.debug("Log file found: %s", log_path)
@@ -62,14 +56,14 @@ def make_rerun(run_dir: Path) -> None:
         logger.error("No log file found!")
         return
 
-    rrd_path: Path = run_dir / "run.rrd"
+    rrd_path: Path = log_path.parent / "run.rrd"
 
     ## Rerun things
     logger.debug("Initializing rerun. Will save file to %s.", rrd_path)
     rr.init("kbot-deployments", recording_id=run_id)
     rr.save(rrd_path)
 
-    run_info_path: Path = run_dir / "metadata.json"
+    run_info_path: Path = log_path.parent / "metadata.json"
     run_info_text = run_info_path.read_text() if run_info_path.is_file() else "{}"
     run_info = json.loads(run_info_text)
     run_start_time: datetime = datetime.strptime(run_info["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
@@ -79,7 +73,7 @@ def make_rerun(run_dir: Path) -> None:
     rr.set_time("time", timestamp=run_start_time.timestamp())
     rr.log("run_info", rr.TextDocument(run_info_text))
 
-    kinfer_files = list(run_dir.glob("*.kinfer"))
+    kinfer_files = list(log_path.glob("*.kinfer"))
 
     if len(kinfer_files) == 1:
         kinfer_file: Path = kinfer_files[0]
@@ -92,19 +86,19 @@ def make_rerun(run_dir: Path) -> None:
     logger.debug("Logging data into rerun")
     log_file_data(log_path, joint_names)
 
-    log_path: Path = run_dir / "output.log"
-    if log_path.is_file():
+    output_log_path: Path = log_path / "output.log"
+    if output_log_path.is_file():
         logger.info("Logging terminal output")
-        log_output(log_path)
+        log_output(output_log_path)
 
     # Log candump data
-    candump_path: Path = run_dir / "candump.log"
+    candump_path: Path = log_path / "candump.log"
     if candump_path.is_file():
         logger.info("Logging candump data")
         log_candump(candump_path)
 
     # Log video data
-    for vid_path in run_dir.glob("*.mp4"):
+    for vid_path in log_path.glob("*.mp4"):
         log_video_data(vid_path)
 
     script_path = Path(__file__).resolve()
@@ -118,10 +112,10 @@ def make_rerun(run_dir: Path) -> None:
 
     logger.info("Finished compacting. Rerun file is ready.")
 
-    zip_path: Path = run_dir / f"{run_id}.zip"
+    zip_path: Path = log_path.parent / f"{run_id}.zip"
     logger.info("Zipping data to %s", zip_path)
     with zipfile.ZipFile(zip_path, "w") as zip_file:
-        for f in run_dir.iterdir():
+        for f in log_path.parent.iterdir():
             logger.debug("Adding %s to zip", f)
             if f.is_file() and not f.suffix.endswith("zip") and not f.name.startswith("."):
                 zip_file.write(str(f))
