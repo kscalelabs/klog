@@ -42,6 +42,7 @@ run_id: str = id_gen.generate()
 run_dir = cfg["log_dir"] / run_id
 
 connected = threading.Event()
+mqtt_available = False
 
 @dataclass
 class MessageEvent():
@@ -54,32 +55,50 @@ all_ready = MessageEvent()
 hostname = socket.gethostname()
 client = mqtt.Client(client_id=hostname)
 
-client.will_set(
-    topic=f"device/status/{hostname}",
-    payload=json.dumps({
-        "device": hostname, 
-        "status": "offline",
-        "disconnect_type": "unexpected",
-        "timestamp": time.time()
-    }),
-    qos=1,
-)
-
 def main(args) -> None:
+    global mqtt_available
     print(f"RUN_ID: {run_id}")
 
     logger.debug("Starting kbot data collection script with args: %s and config %s", args, cfg)
-    client.connect(cfg["mqtt_host"], cfg["mqtt_port"], keepalive=60)
-    client.loop_start()
-    connected.wait()
-    register()
-
-    send_collecting_state("starting")
+    
+    # Try to connect to MQTT, but don't fail if it's not available
+    try:
+        # Set up MQTT will message before connecting
+        client.will_set(
+            topic=f"device/status/{hostname}",
+            payload=json.dumps({
+                "device": hostname, 
+                "status": "offline",
+                "disconnect_type": "unexpected",
+                "timestamp": time.time()
+            }),
+            qos=1,
+        )
+        
+        client.connect(cfg["mqtt_host"], cfg["mqtt_port"], keepalive=60)
+        client.loop_start()
+        # Wait for connection with timeout
+        if connected.wait(timeout=10):
+            mqtt_available = True
+            logger.info("MQTT connection established")
+            try:
+                register()
+                send_collecting_state("starting")
+            except Exception as e:
+                logger.warning("MQTT registration failed, continuing without MQTT: %s", e)
+                mqtt_available = False
+        else:
+            logger.warning("MQTT connection timeout, continuing without MQTT")
+            mqtt_available = False
+    except Exception as e:
+        logger.warning("Failed to connect to MQTT broker, continuing without MQTT: %s", e)
+        mqtt_available = False
 
     run_dir.mkdir(parents=True, exist_ok=True)
     run_dir.chmod(0o775)
 
-    send_start()
+    if mqtt_available:
+        send_start()
 
     # store name of kinfer file
     for arg in args.cmd:
@@ -130,17 +149,19 @@ def main(args) -> None:
     with open(metadata_file, "w") as f:
         json.dump(metadata, f, indent=4)
 
-    send_collecting_state("collecting")
+    if mqtt_available:
+        send_collecting_state("collecting")
 
-    if not args.no_wait:
+    if not args.no_wait and mqtt_available:
         logger.debug("Waiting for logging devices to be ready")
         all_ready.event.wait(timeout=10)
         if not all_ready.event.is_set():
-            logger.error("Timed out waiting for devices to start collecting. Exiting.")
-            shutdown()
+            logger.warning("Timed out waiting for devices to start collecting. Continuing anyway.")
         else:
             print(all_ready.msg_content)
             print(f"Data collection devices running: {', '.join(all_ready.msg_content['devices'])}")
+    elif not mqtt_available:
+        logger.info("MQTT not available, skipping device ready check")
 
     logger.debug("Running command: %s", cmd_string)
     try:
@@ -215,22 +236,36 @@ def main(args) -> None:
     shutdown()
 
 def send_online() -> None:
+    if not mqtt_available:
+        logger.debug("MQTT not available, skipping send_online")
+        return
     msg = {"device": hostname, "status": "online", "timestamp": time.time()}
-    client.publish(f"device/status/{hostname}", json.dumps(msg))
-    logger.info("Sent online status to MQTT broker.")
+    try:
+        client.publish(f"device/status/{hostname}", json.dumps(msg))
+        logger.info("Sent online status to MQTT broker.")
+    except Exception as e:
+        logger.warning("Failed to send online status: %s", e)
 
 def shutdown() -> None:
     """Clean up and exit."""
     logger.info("Shutting down...")
-    send_stop()
-    msg = {"device": hostname, "status": "offline", "disconnect_type": "normal"}
-    client.publish(f"device/status/{hostname}", json.dumps(msg))
-    client.loop_stop()
-    client.disconnect()
-    logger.debug("Disconnected from MQTT broker.")
+    if mqtt_available:
+        send_stop()
+        msg = {"device": hostname, "status": "offline", "disconnect_type": "normal"}
+        try:
+            client.publish(f"device/status/{hostname}", json.dumps(msg))
+            client.loop_stop()
+            client.disconnect()
+            logger.debug("Disconnected from MQTT broker.")
+        except Exception as e:
+            logger.warning("Failed to disconnect from MQTT broker cleanly: %s", e)
     sys.exit(0)
 
 def register():
+    if not mqtt_available:
+        logger.info("MQTT not available, skipping registration")
+        return
+        
     registration_msg = {
             "device": hostname,
             "type": "klog-kbot",
@@ -239,15 +274,14 @@ def register():
     client.publish(f"device/register/{hostname}", json.dumps(registration_msg), retain=True)
     registered.event.wait(timeout=10)
     if registered.msg_content is None:
-        logger.error("Failed to register with klog: No response received")
-        shutdown()
+        logger.warning("Failed to register with klog: No response received")
+        raise Exception("Registration timeout")
     else:
         if registered.msg_content.get("status") == "confirmed":
             logger.info("Sucessfully registered with klog")
-
         else:
-            logger.error("Failed to register with klog: %s", msg_json.get("failure_type"))
-            shutdown()
+            logger.warning("Failed to register with klog: %s", registered.msg_content.get("failure_type"))
+            raise Exception(f"Registration failed: {registered.msg_content.get('failure_type')}")
 
 @client.connect_callback()
 def on_connect(client: mqtt.Client, userdata, flags, rc: int) -> None:
@@ -316,16 +350,34 @@ def delete_last_line(file: Path) -> None:
             f.truncate()
 
 def send_start() -> None:
+    if not mqtt_available:
+        logger.debug("MQTT not available, skipping send_start")
+        return
     msg = {"robot": hostname, "run_id": run_id}
-    client.publish("logging/run/start", json.dumps(msg))
+    try:
+        client.publish("logging/run/start", json.dumps(msg))
+    except Exception as e:
+        logger.warning("Failed to send start message: %s", e)
 
 def send_collecting_state(state: str) -> None:
+    if not mqtt_available:
+        logger.debug("MQTT not available, skipping send_collecting_state")
+        return
     msg = {"device": hostname, "run_id": run_id, "collection_state": state}
-    client.publish(f"logging/collection_state/{hostname}", json.dumps(msg))
+    try:
+        client.publish(f"logging/collection_state/{hostname}", json.dumps(msg))
+    except Exception as e:
+        logger.warning("Failed to send collecting state: %s", e)
 
 def send_stop() -> None:
+    if not mqtt_available:
+        logger.debug("MQTT not available, skipping send_stop")
+        return
     msg = {"device": hostname, "run_id": run_id}
-    client.publish("logging/run/stop", json.dumps(msg))
+    try:
+        client.publish("logging/run/stop", json.dumps(msg))
+    except Exception as e:
+        logger.warning("Failed to send stop message: %s", e)
 
 def ctrl_c_handler(signum, frame):
     logger.info("Ctrl-C received, shutting down...")
