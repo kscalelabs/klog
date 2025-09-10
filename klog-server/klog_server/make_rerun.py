@@ -15,6 +15,7 @@ import numpy.typing as npt
 import rerun as rr
 from pytz import timezone, utc
 import zipfile
+from urllib.parse import quote_plus
 
 from .utils import load_joint_names
 
@@ -22,6 +23,7 @@ import os
 import stat
 import pwd
 import grp
+import socket
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -33,6 +35,18 @@ colorlogging.configure(
 )
 
 pacific = timezone("America/Los_Angeles")
+
+def get_ipv4_address():
+    """Get the local IPv4 address of this machine"""
+    try:
+        # Connect to a remote address (doesn't actually send data)
+        # This helps determine which local IP would be used for external connections
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            local_ip = s.getsockname()[0]
+        return local_ip
+    except Exception as e:
+        return f"Error getting IP address: {e}"
 
 def make_rerun(log_path: Path) -> None:
     print(f"Current user: {pwd.getpwuid(os.getuid()).pw_name}")
@@ -62,6 +76,8 @@ def make_rerun(log_path: Path) -> None:
     logger.debug("Initializing rerun. Will save file to %s.", rrd_path)
     rr.init("kbot-deployments", recording_id=run_id)
     rr.save(rrd_path)
+    uri = rr.serve_grpc()
+    rr.serve_web_viewer(connect_to=uri)
 
     run_info_path: Path = log_path.parent / "metadata.json"
     run_info_text = run_info_path.read_text() if run_info_path.is_file() else "{}"
@@ -122,6 +138,10 @@ def make_rerun(log_path: Path) -> None:
     logger.info("Zip file ready.")
 
     logger.info("Make rerun completed successfully. Rerun file: %s", rrd_path)
+
+    connect_str = f'http://127.0.0.1:9090/?url={quote_plus(uri)}'
+    print(f"Connect to the web viewer at: {connect_str.replace('127.0.0.1', get_ipv4_address())}")
+    input("Press Enter to exit and stop the web viewer...")
 
 def get_timestamps(vid_path: Path) -> list[datetime]:
     with open(vid_path.with_suffix(".txt")) as f:
