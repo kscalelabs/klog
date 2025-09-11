@@ -121,9 +121,10 @@ def make_rerun(log_path: Path) -> None:
     rbl_path = project_src / "assets" / "kbot-deployments.rbl"
     rr.log_file_from_path(rbl_path)
 
-    uri='http://127.0.0.1:9876/proxy'
-    connect_str = f'http://127.0.0.1:9090/?url={quote_plus(uri)}'
-    print(f"Connect to the web viewer at: {connect_str.replace('127.0.0.1', get_ipv4_address())}")
+    ip_addr = get_ipv4_address()
+    uri=f'http://{ip_addr}:9876/proxy'
+    connect_str = f'http://{ip_addr}:9090/?url={quote_plus(uri)}'
+    print(f"Connect to the web viewer at: {connect_str}")
 
     # Compact file
     logger.info("Compacting rerun file.")
