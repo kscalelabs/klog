@@ -15,6 +15,7 @@ import numpy.typing as npt
 import rerun as rr
 from pytz import timezone, utc
 import zipfile
+from urllib.parse import quote_plus
 
 from .utils import load_joint_names
 
@@ -22,6 +23,8 @@ import os
 import stat
 import pwd
 import grp
+import socket
+from tqdm import tqdm
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -34,7 +37,19 @@ colorlogging.configure(
 
 pacific = timezone("America/Los_Angeles")
 
-def make_rerun(run_dir: Path) -> None:
+def get_ipv4_address():
+    """Get the local IPv4 address of this machine"""
+    try:
+        # Connect to a remote address (doesn't actually send data)
+        # This helps determine which local IP would be used for external connections
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            local_ip = s.getsockname()[0]
+        return local_ip
+    except Exception as e:
+        return f"Error getting IP address: {e}"
+
+def make_rerun(log_path: Path) -> None:
     print(f"Current user: {pwd.getpwuid(os.getuid()).pw_name}")
     print(f"Current groups: {[grp.getgrgid(gid).gr_name for gid in os.getgroups()]}")
     print(f"Directory exists: {os.path.exists('/mnt/klog1')}")
@@ -42,18 +57,12 @@ def make_rerun(run_dir: Path) -> None:
     
     logger.debug("Rerun version: %s", rr.__version__)
 
-    run_dir = run_dir.resolve()
+    log_path = log_path.resolve()
 
-    if not run_dir.is_dir():
-        logger.error("Run directory %s does not exist or is not a directory.", run_dir)
-        sys.exit(2)
+    run_id: str = log_path.parent.name
 
-    logger.info("Creating rerun file with data from %s", run_dir)
-
-    run_id: str = run_dir.name
-
-    logger.debug("Target directory for this run: %s", run_dir)
-    log_path: Path = run_dir / "kinfer_log.ndjson"
+    logger.debug("Target directory for this run: %s", log_path)
+    log_path: Path = log_path
 
     if log_path.is_file():
         logger.debug("Log file found: %s", log_path)
@@ -62,14 +71,14 @@ def make_rerun(run_dir: Path) -> None:
         logger.error("No log file found!")
         return
 
-    rrd_path: Path = run_dir / "run.rrd"
+    rrd_path: Path = log_path.parent / "run.rrd"
 
     ## Rerun things
     logger.debug("Initializing rerun. Will save file to %s.", rrd_path)
     rr.init("kbot-deployments", recording_id=run_id)
     rr.save(rrd_path)
 
-    run_info_path: Path = run_dir / "metadata.json"
+    run_info_path: Path = log_path.parent / "metadata.json"
     run_info_text = run_info_path.read_text() if run_info_path.is_file() else "{}"
     run_info = json.loads(run_info_text)
     run_start_time: datetime = datetime.strptime(run_info["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
@@ -79,7 +88,7 @@ def make_rerun(run_dir: Path) -> None:
     rr.set_time("time", timestamp=run_start_time.timestamp())
     rr.log("run_info", rr.TextDocument(run_info_text))
 
-    kinfer_files = list(run_dir.glob("*.kinfer"))
+    kinfer_files = list(log_path.glob("*.kinfer"))
 
     if len(kinfer_files) == 1:
         kinfer_file: Path = kinfer_files[0]
@@ -92,19 +101,19 @@ def make_rerun(run_dir: Path) -> None:
     logger.debug("Logging data into rerun")
     log_file_data(log_path, joint_names)
 
-    log_path: Path = run_dir / "output.log"
-    if log_path.is_file():
+    output_log_path: Path = log_path / "output.log"
+    if output_log_path.is_file():
         logger.info("Logging terminal output")
-        log_output(log_path)
+        log_output(output_log_path)
 
     # Log candump data
-    candump_path: Path = run_dir / "candump.log"
+    candump_path: Path = log_path / "candump.log"
     if candump_path.is_file():
         logger.info("Logging candump data")
         log_candump(candump_path)
 
     # Log video data
-    for vid_path in run_dir.glob("*.mp4"):
+    for vid_path in log_path.glob("*.mp4"):
         log_video_data(vid_path)
 
     script_path = Path(__file__).resolve()
@@ -112,22 +121,30 @@ def make_rerun(run_dir: Path) -> None:
     rbl_path = project_src / "assets" / "kbot-deployments.rbl"
     rr.log_file_from_path(rbl_path)
 
+    ip_addr = get_ipv4_address()
+    uri=f'rerun+http://{ip_addr}:9876/proxy'
+    connect_str = f'http://{ip_addr}:9090/?url={quote_plus(uri)}'
+
     # Compact file
     logger.info("Compacting rerun file.")
     subprocess.run(f"rerun rrd compact {str(rrd_path)} -o {str(rrd_path)}", check=True, shell=True)
-
     logger.info("Finished compacting. Rerun file is ready.")
+    print(f"rerun {str(rrd_path)}")
+    print(f"Connect to the web viewer at: {connect_str}")
+    subprocess.run(f"rerun --serve-web {str(rrd_path)} > /dev/null 2>&1", shell=True, check=True)
 
-    zip_path: Path = run_dir / f"{run_id}.zip"
+
+    zip_path: Path = log_path.parent / f"{run_id}.zip"
     logger.info("Zipping data to %s", zip_path)
     with zipfile.ZipFile(zip_path, "w") as zip_file:
-        for f in run_dir.iterdir():
+        for f in log_path.parent.iterdir():
             logger.debug("Adding %s to zip", f)
             if f.is_file() and not f.suffix.endswith("zip") and not f.name.startswith("."):
                 zip_file.write(str(f))
     logger.info("Zip file ready.")
 
     logger.info("Make rerun completed successfully. Rerun file: %s", rrd_path)
+
 
 def get_timestamps(vid_path: Path) -> list[datetime]:
     with open(vid_path.with_suffix(".txt")) as f:
@@ -230,7 +247,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str] | None) -> None:
 
     line_count = 0
 
-    for data in data_lines:
+    for data in tqdm(data_lines):
         time_us: Any = data.pop("t_us")
         time: float = float(time_us) / 1e6
         rr.set_time("time", timestamp=time)
@@ -246,7 +263,6 @@ def log_file_data(log_path: Path, joint_names: Sequence[str] | None) -> None:
                 for i, val in enumerate(value):
                     if i < len(joint_names):
                         rr.log(f"joints/{joint_names[i]}/real_pos", rr.Scalars([float(val)]))
-
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
@@ -320,12 +336,15 @@ def log_file_data(log_path: Path, joint_names: Sequence[str] | None) -> None:
 
 def main():
     try:
-        run_dir: Path = Path(sys.argv[1].strip())
+        run_path: Path = Path(sys.argv[1].strip())
     except IndexError:
         logger.error("usage: python make_rerun.py <UUID>")
         return
 
-    make_rerun(run_dir)
+    try:
+        make_rerun(run_path)
+    except KeyboardInterrupt:
+        logger.info(f"Interrupted! Parse the file later with: python3 -m klog_server.make_rerun {run_path}")
 
 if __name__ == "__main__":
     main()
