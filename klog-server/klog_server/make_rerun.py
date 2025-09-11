@@ -24,6 +24,7 @@ import stat
 import pwd
 import grp
 import socket
+from tqdm import tqdm
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
@@ -244,7 +245,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str] | None) -> None:
 
     line_count = 0
 
-    for data in data_lines:
+    for data in tqdm(data_lines):
         time_us: Any = data.pop("t_us")
         time: float = float(time_us) / 1e6
         rr.set_time("time", timestamp=time)
