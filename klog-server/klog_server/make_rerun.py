@@ -124,14 +124,14 @@ def make_rerun(log_path: Path) -> None:
     ip_addr = get_ipv4_address()
     uri=f'rerun+http://{ip_addr}:9876/proxy'
     connect_str = f'http://{ip_addr}:9090/?url={quote_plus(uri)}'
-    print(f"Connect to the web viewer at: {connect_str}")
 
     # Compact file
     logger.info("Compacting rerun file.")
     subprocess.run(f"rerun rrd compact {str(rrd_path)} -o {str(rrd_path)}", check=True, shell=True)
     logger.info("Finished compacting. Rerun file is ready.")
     print(f"rerun {str(rrd_path)}")
-    subprocess.run(f"rerun --serve-web {str(rrd_path)}", check=True, shell=True)
+    print(f"Connect to the web viewer at: {connect_str}")
+    subprocess.run(f"rerun --serve-web {str(rrd_path)} > /dev/null", check=True, shell=True)
 
 
     zip_path: Path = log_path.parent / f"{run_id}.zip"
