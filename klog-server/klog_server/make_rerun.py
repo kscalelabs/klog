@@ -122,7 +122,7 @@ def make_rerun(log_path: Path) -> None:
     rr.log_file_from_path(rbl_path)
 
     ip_addr = get_ipv4_address()
-    uri=f'http://{ip_addr}:9876/proxy'
+    uri=f'rerun+http://{ip_addr}:9876/proxy'
     connect_str = f'http://{ip_addr}:9090/?url={quote_plus(uri)}'
     print(f"Connect to the web viewer at: {connect_str}")
 
