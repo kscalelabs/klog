@@ -260,7 +260,6 @@ def log_file_data(log_path: Path, joint_names: Sequence[str] | None) -> None:
                 for i, val in enumerate(value):
                     if i < len(joint_names):
                         rr.log(f"joints/{joint_names[i]}/real_pos", rr.Scalars([float(val)]))
-                        logger.info("Logged joint %s position: %f", joint_names[i], float(val))
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
