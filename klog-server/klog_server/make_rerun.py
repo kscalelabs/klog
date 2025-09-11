@@ -75,9 +75,9 @@ def make_rerun(log_path: Path) -> None:
     ## Rerun things
     logger.debug("Initializing rerun. Will save file to %s.", rrd_path)
     rr.init("kbot-deployments", recording_id=run_id)
-    rr.save(rrd_path)
     uri = rr.serve_grpc()
     rr.serve_web_viewer(connect_to=uri)
+    rr.save(rrd_path)
 
     run_info_path: Path = log_path.parent / "metadata.json"
     run_info_text = run_info_path.read_text() if run_info_path.is_file() else "{}"
@@ -260,7 +260,7 @@ def log_file_data(log_path: Path, joint_names: Sequence[str] | None) -> None:
                 for i, val in enumerate(value):
                     if i < len(joint_names):
                         rr.log(f"joints/{joint_names[i]}/real_pos", rr.Scalars([float(val)]))
-
+                        logger.info("Logged joint %s position: %f", joint_names[i], float(val))
                     else:
                         logger.warning("Index %d out of range for joint_names. Skipping logging for %s.", i, key)
 
@@ -334,12 +334,12 @@ def log_file_data(log_path: Path, joint_names: Sequence[str] | None) -> None:
 
 def main():
     try:
-        run_dir: Path = Path(sys.argv[1].strip())
+        run_path: Path = Path(sys.argv[1].strip())
     except IndexError:
         logger.error("usage: python make_rerun.py <UUID>")
         return
 
-    make_rerun(run_dir)
+    make_rerun(run_path)
 
 if __name__ == "__main__":
     main()
