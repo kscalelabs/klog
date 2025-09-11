@@ -78,7 +78,6 @@ def make_rerun(log_path: Path) -> None:
     rr.init("kbot-deployments", recording_id=run_id)
     uri = rr.serve_grpc()
     rr.serve_web_viewer(connect_to=uri)
-    # rr.save(rrd_path)
 
     run_info_path: Path = log_path.parent / "metadata.json"
     run_info_text = run_info_path.read_text() if run_info_path.is_file() else "{}"
@@ -123,7 +122,12 @@ def make_rerun(log_path: Path) -> None:
     rbl_path = project_src / "assets" / "kbot-deployments.rbl"
     rr.log_file_from_path(rbl_path)
 
+    connect_str = f'http://127.0.0.1:9090/?url={quote_plus(uri)}'
+    print(f"Connect to the web viewer at: {connect_str.replace('127.0.0.1', get_ipv4_address())}")
+    input("Press Enter to exit and stop the web viewer...")
+
     # Compact file
+    rr.save(rrd_path)
     logger.info("Compacting rerun file.")
     subprocess.run(f"rerun rrd compact {str(rrd_path)} -o {str(rrd_path)}", check=True, shell=True)
 
@@ -140,9 +144,6 @@ def make_rerun(log_path: Path) -> None:
 
     logger.info("Make rerun completed successfully. Rerun file: %s", rrd_path)
 
-    connect_str = f'http://127.0.0.1:9090/?url={quote_plus(uri)}'
-    print(f"Connect to the web viewer at: {connect_str.replace('127.0.0.1', get_ipv4_address())}")
-    input("Press Enter to exit and stop the web viewer...")
 
 def get_timestamps(vid_path: Path) -> list[datetime]:
     with open(vid_path.with_suffix(".txt")) as f:
