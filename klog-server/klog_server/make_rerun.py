@@ -76,8 +76,7 @@ def make_rerun(log_path: Path) -> None:
     ## Rerun things
     logger.debug("Initializing rerun. Will save file to %s.", rrd_path)
     rr.init("kbot-deployments", recording_id=run_id)
-    uri = rr.serve_grpc()
-    rr.serve_web_viewer(connect_to=uri)
+    rr.save(rrd_path)
 
     run_info_path: Path = log_path.parent / "metadata.json"
     run_info_text = run_info_path.read_text() if run_info_path.is_file() else "{}"
@@ -139,10 +138,11 @@ def make_rerun(log_path: Path) -> None:
 
     logger.info("Make rerun completed successfully. Rerun file: %s", rrd_path)
 
+    uri = rr.serve_grpc()
+    rr.serve_web_viewer(connect_to=uri)
     connect_str = f'http://127.0.0.1:9090/?url={quote_plus(uri)}'
     print(f"Connect to the web viewer at: {connect_str.replace('127.0.0.1', get_ipv4_address())}")
     input("Press Enter to exit and stop the web viewer...")
-    rr.save(rrd_path)
 
 def get_timestamps(vid_path: Path) -> list[datetime]:
     with open(vid_path.with_suffix(".txt")) as f:
