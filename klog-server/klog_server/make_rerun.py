@@ -130,7 +130,7 @@ def make_rerun(log_path: Path) -> None:
     subprocess.run(f"rerun rrd compact {str(rrd_path)} -o {str(rrd_path)}", check=True, shell=True)
     logger.info("Finished compacting. Rerun file is ready.")
     print(f"rerun {str(rrd_path)}")
-    subprocess.run(f"rerun {str(rrd_path)}", check=True, shell=True)
+    subprocess.run(f"rerun --serve-web {str(rrd_path)}", check=True, shell=True)
 
 
     zip_path: Path = log_path.parent / f"{run_id}.zip"
