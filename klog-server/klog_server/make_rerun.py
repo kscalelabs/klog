@@ -341,7 +341,10 @@ def main():
         logger.error("usage: python make_rerun.py <UUID>")
         return
 
-    make_rerun(run_path)
+    try:
+        make_rerun(run_path)
+    except KeyboardInterrupt:
+        logger.info(f"Interrupted! Parse the file later with: python3 -m klog_server.make_rerun {run_path}")
 
 if __name__ == "__main__":
     main()
